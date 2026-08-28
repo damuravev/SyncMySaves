@@ -1,0 +1,63 @@
+runtime:
+  platform: windows   # windows | steamos
+  dry_run: false
+  lock_file: .savesync.lock
+  state_directory: ./state
+
+paths:
+  # Windows: локальная папка, опубликованная через SFTP.
+  windows_sync_root: 'D:\\sftpuser\\saves'
+  # SteamOS: корень на SFTP-сервере Windows. Обычно путь внутри SFTP/chroot.
+  sftp_sync_root: '/saves'
+
+sftp:
+  host: 192.168.1.10
+  port: 22
+  username: sftpuser
+  connect_timeout_seconds: 10
+  retries: 3
+  retry_delay_seconds: 5
+  auth:
+    type: key          # key | password
+    password: null
+    key_file: '/home/deck/.ssh/id_ed25519'
+    passphrase: null
+    known_hosts_file: '/home/deck/.ssh/known_hosts'
+    allow_unknown_host: false
+
+sync:
+  mtime_tolerance_seconds: 2
+  verify_sha256: true
+  backup_before_overwrite: true
+  delete_missing_files: false
+  temp_suffix: '.savesync.tmp'
+
+backup:
+  directory: './backups'
+  retention_days: 14
+
+logging:
+  directory: './logs'
+  level: INFO
+  retention_days: 14
+  max_bytes: 1048576
+  backup_count: 5
+
+notifications:
+  success: false
+  warning: true
+  error: true
+
+# ID секции игры используется как имя папки в общем хранилище.
+games:
+  bg3:
+    name: "Baldur's Gate 3"
+    enabled: true
+    windows: 'C:\\Users\\User\\AppData\\Local\\Larian Studios\\Baldur''s Gate 3\\PlayerProfiles'
+    steamos: '/home/deck/.local/share/Steam/steamapps/compatdata/1086940/pfx/drive_c/users/steamuser/AppData/Local/Larian Studios/Baldur''s Gate 3/PlayerProfiles'
+
+  cp2077:
+    name: "Cyberpunk 2077"
+    enabled: false
+    windows: 'C:\\Users\\User\\Saved Games\\CD Projekt Red\\Cyberpunk 2077'
+    steamos: '/home/deck/.local/share/Steam/steamapps/compatdata/1091500/pfx/drive_c/users/steamuser/Saved Games/CD Projekt Red/Cyberpunk 2077'

@@ -1,0 +1,98 @@
+from __future__ import annotations
+
+import posixpath
+import stat
+from contextlib import contextmanager
+
+import paramiko
+
+from .errors import TransportError
+from .models import FileInfo
+from .transport import Transport
+
+
+class SftpTransport(Transport):
+    def __init__(self, sftp: paramiko.SFTPClient, root: str):
+        self.sftp = sftp
+        self.root = root.rstrip("/") or "/"
+
+    def _path(self, relative_path: str) -> str:
+        clean = relative_path.replace("\\", "/").lstrip("/")
+        return posixpath.join(self.root, clean) if clean else self.root
+
+    def scan(self, subdir: str = "") -> dict[str, FileInfo]:
+        base = self._path(subdir)
+        result: dict[str, FileInfo] = {}
+
+        def walk(remote_dir: str, prefix: str = "") -> None:
+            try:
+                entries = self.sftp.listdir_attr(remote_dir)
+            except FileNotFoundError:
+                return
+            for entry in entries:
+                child = posixpath.join(remote_dir, entry.filename)
+                rel = posixpath.join(prefix, entry.filename) if prefix else entry.filename
+                if stat.S_ISDIR(entry.st_mode):
+                    walk(child, rel)
+                elif stat.S_ISREG(entry.st_mode):
+                    result[rel] = FileInfo(rel, int(entry.st_size), float(entry.st_mtime))
+
+        walk(base)
+        return result
+
+    def exists(self, relative_path: str) -> bool:
+        try:
+            self.sftp.stat(self._path(relative_path))
+            return True
+        except FileNotFoundError:
+            return False
+
+    def open_read(self, relative_path: str):
+        return self.sftp.open(self._path(relative_path), "rb")
+
+    def open_write(self, relative_path: str):
+        self.make_parent_dirs(relative_path)
+        return self.sftp.open(self._path(relative_path), "wb")
+
+    def make_parent_dirs(self, relative_path: str) -> None:
+        directory = posixpath.dirname(self._path(relative_path))
+        current = "/" if directory.startswith("/") else ""
+        for part in directory.split("/"):
+            if not part:
+                continue
+            current = posixpath.join(current, part)
+            try:
+                self.sftp.mkdir(current)
+            except OSError:
+                pass
+
+    def replace(self, source_relative: str, target_relative: str) -> None:
+        source = self._path(source_relative)
+        target = self._path(target_relative)
+        self.make_parent_dirs(target_relative)
+        try:
+            self.sftp.posix_rename(source, target)
+        except Exception:
+            try:
+                self.sftp.remove(target)
+            except FileNotFoundError:
+                pass
+            try:
+                self.sftp.rename(source, target)
+            except Exception as exc:
+                raise TransportError(f"Не удалось заменить удаленный файл {target}: {exc}") from exc
+
+    def remove(self, relative_path: str) -> None:
+        try:
+            self.sftp.remove(self._path(relative_path))
+        except FileNotFoundError:
+            pass
+
+    def set_mtime(self, relative_path: str, mtime: float) -> None:
+        self.sftp.utime(self._path(relative_path), (mtime, mtime))
+
+    def close(self) -> None:
+        try:
+            self.sftp.close()
+        except Exception:
+            pass

@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from core.backup import BackupManager
+from core.config import load_config, resolve_from_config
+from core.errors import SaveSyncError, TransportError
+from core.lock import SingleInstanceLock
+from core.logger import setup_logging
+from core.notifications import NotificationManager
+from core.sftp_client import connect_sftp
+from core.sync_engine import SyncEngine
+from core.state import StateStore
+from core.transport_factory import create_game_transports
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Синхронизация сохранений Windows ↔ SteamOS")
+    parser.add_argument("--config", default="config.yaml", help="Путь к YAML-конфигу")
+    parser.add_argument("--dry-run", action="store_true", help="Только показать план без изменений")
+    parser.add_argument("--test-notification", action="store_true", help="Показать тестовое системное уведомление и завершиться")
+    parser.add_argument("--result-file", help=argparse.SUPPRESS)
+    return parser.parse_args()
+
+
+def write_result(path: str | None, status: str, title: str, message: str) -> None:
+    if not path:
+        return
+    try:
+        Path(path).write_text(
+            json.dumps({"status": status, "title": title, "message": message}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+
+
+def main() -> int:
+    args = parse_args()
+    try:
+        config = load_config(args.config)
+    except Exception as exc:
+        message = f"Ошибка загрузки конфига: {exc}"
+        print(message, file=sys.stderr)
+        write_result(args.result_file, "error", "Ошибка конфигурации", message)
+        return 1
+
+    log_cfg = config.section("logging")
+    log_dir = resolve_from_config(config, str(log_cfg.get("directory", "./logs")))
+    logger = setup_logging(
+        log_dir,
+        str(log_cfg.get("level", "INFO")),
+        int(log_cfg.get("max_bytes", 1048576)),
+        int(log_cfg.get("backup_count", 5)),
+        int(log_cfg.get("retention_days", 14)),
+    )
+    notifications = NotificationManager(config.section("notifications"), logger)
+
+    if args.test_notification:
+        notifications.send("success", "SaveSync", "Тестовое уведомление работает.", force=True)
+        logger.info("Отправлено тестовое системное уведомление")
+        write_result(args.result_file, "success", "SaveSync", "Тестовое уведомление отправлено.")
+        return 0
+
+    runtime = config.section("runtime")
+    lock_path = resolve_from_config(config, str(runtime.get("lock_file", ".savesync.lock")))
+    sftp_ssh = None
+    sftp_client = None
+
+    try:
+        with SingleInstanceLock(lock_path):
+            logger.info("SaveSync стартовал. platform=%s dry_run=%s", config.platform, config.dry_run or args.dry_run)
+            if config.platform == "steamos":
+                sftp_ssh, sftp_client = connect_sftp(config.section("sftp"), logger)
+
+            sync_cfg = config.section("sync")
+            backup_cfg = config.section("backup")
+            backup = BackupManager(
+                resolve_from_config(config, str(backup_cfg.get("directory", "./backups"))),
+                int(backup_cfg.get("retention_days", 14)),
+            )
+            backup.cleanup()
+            state = StateStore(resolve_from_config(config, str(runtime.get("state_directory", "./state"))))
+            engine = SyncEngine(
+                logger=logger,
+                dry_run=config.dry_run or args.dry_run,
+                tolerance=float(sync_cfg.get("mtime_tolerance_seconds", 2)),
+                verify_sha256=bool(sync_cfg.get("verify_sha256", True)),
+                backup_before_overwrite=bool(sync_cfg.get("backup_before_overwrite", True)),
+                temp_suffix=str(sync_cfg.get("temp_suffix", ".savesync.tmp")),
+                backup_manager=backup,
+            )
+
+            total_copied = total_failed = 0
+            for game in config.games:
+                logger.info("Игра: %s (%s)", game.name, game.game_id)
+                left, right = create_game_transports(config, game, sftp_client)
+                try:
+                    previous_paths = state.load_paths(config.platform, game.game_id)
+                    local_name = "Windows" if config.platform == "windows" else "SteamOS"
+                    stats = engine.sync_game(
+                        game.game_id, game.name, left, right,
+                        previous_paths=previous_paths,
+                        delete_missing_files=bool(sync_cfg.get("delete_missing_files", False)),
+                        left_name=local_name,
+                        right_name="общее хранилище",
+                    )
+                    total_copied += stats.copied
+                    total_failed += stats.failed
+                    if stats.failed == 0 and not (config.dry_run or args.dry_run) and stats.final_paths is not None:
+                        state.save_paths(config.platform, game.game_id, stats.final_paths)
+                finally:
+                    left.close()
+                    # Общий SFTP-клиент закрывается ниже.
+                    if config.platform == "windows":
+                        right.close()
+
+            if total_failed:
+                notifications.send("warning", "SaveSync", f"Завершено с ошибками: {total_failed}; обновлено: {total_copied}")
+                logger.warning("Завершено с ошибками: %s; обновлено: %s", total_failed, total_copied)
+                write_result(args.result_file, "warning", "Синхронизация завершена с ошибками", f"Ошибок: {total_failed}. Обновлено файлов: {total_copied}.")
+                return 2
+
+            notifications.send("success", "SaveSync", f"Синхронизация завершена. Обновлено файлов: {total_copied}")
+            logger.info("Синхронизация завершена. Обновлено файлов: %s", total_copied)
+            write_result(args.result_file, "success", "Синхронизация завершена", f"Обновлено файлов: {total_copied}.")
+            return 0
+
+    except TransportError as exc:
+        logger.error("%s", exc)
+        notifications.send("warning", "SaveSync", str(exc))
+        write_result(args.result_file, "warning", "Не удалось подключиться", str(exc))
+        return 3
+    except SaveSyncError as exc:
+        logger.error("%s", exc)
+        notifications.send("error", "SaveSync", str(exc))
+        write_result(args.result_file, "error", "Ошибка SaveSync", str(exc))
+        return 1
+    except Exception as exc:
+        logger.exception("Критическая ошибка")
+        notifications.send("error", "SaveSync", str(exc))
+        write_result(args.result_file, "error", "Критическая ошибка", str(exc))
+        return 1
+    finally:
+        if sftp_client is not None:
+            try:
+                sftp_client.close()
+            except Exception:
+                pass
+        if sftp_ssh is not None:
+            sftp_ssh.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

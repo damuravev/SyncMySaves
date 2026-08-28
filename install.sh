@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+
+echo "[SaveSync] Installing for SteamOS..."
+
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "[ERROR] python3 was not found." >&2
+    exit 1
+fi
+
+if [ ! -x ".venv/bin/python" ]; then
+    echo "[SaveSync] Creating .venv..."
+    if ! python3 -m venv .venv; then
+        echo "[ERROR] Failed to create .venv." >&2
+        echo "On SteamOS, ensure the Python venv module is available." >&2
+        exit 1
+    fi
+else
+    echo "[SaveSync] Existing .venv found."
+fi
+
+echo "[SaveSync] Updating pip..."
+.venv/bin/python -m pip install --upgrade pip
+
+echo "[SaveSync] Installing dependencies..."
+.venv/bin/python -m pip install -r requirements.txt
+
+if [ ! -f "config.yaml" ]; then
+    cp config.example.yaml config.yaml
+    echo "[SaveSync] Created config.yaml from config.example.yaml."
+    echo "[SaveSync] Edit config.yaml before the first run."
+fi
+
+echo
+ echo "[SaveSync] Installation completed successfully."
