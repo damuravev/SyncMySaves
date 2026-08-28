@@ -7,9 +7,6 @@ paths:
   # Общий путь, видимый SFTP-клиенту. Локальный корень задаётся в device.yaml.
   sftp_sync_root: '/saves'
 
-# Роль устройства и local/sftp задаются только в device.yaml.
-storage: {}
-
 sftp:
   host: 192.168.1.10
   port: 22
