@@ -34,6 +34,21 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(config.platform, "windows")
             self.assertEqual(config.storage_mode, "sftp")
 
+    def test_path_for_other_platform_may_be_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config.yaml").write_text(
+                "paths:\n  local_sync_root: 'C:\\\\Shared'\n"
+                "games:\n  game:\n    windows: 'C:\\\\Saves'\n    steamos: ''\n",
+                encoding="utf-8",
+            )
+            (root / "device.yaml").write_text(
+                "runtime:\n  platform: windows\nstorage:\n  mode: local\n",
+                encoding="utf-8",
+            )
+            config = load_config(root / "config.yaml")
+            self.assertEqual(config.games[0].steamos_path, "")
+
 
 
 class GameIdTests(unittest.TestCase):

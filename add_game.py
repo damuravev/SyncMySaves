@@ -43,10 +43,13 @@ def main() -> int:
         return 1
 
     name = (args.name or input("Название игры: ")).strip()
-    windows = (args.windows or input("Путь к сохранениям в Windows: ")).strip()
-    steamos = (args.steamos or input("Путь к сохранениям в SteamOS: ")).strip()
-    if not name or not windows or not steamos:
-        print("Название и оба пути обязательны.", file=sys.stderr)
+    windows = (args.windows if args.windows is not None else input("Путь к сохранениям в Windows (можно оставить пустым): ")).strip()
+    steamos = (args.steamos if args.steamos is not None else input("Путь к сохранениям в SteamOS (можно оставить пустым): ")).strip()
+    if not name:
+        print("Название игры обязательно.", file=sys.stderr)
+        return 1
+    if not windows and not steamos:
+        print("Нужно указать путь хотя бы для одной платформы.", file=sys.stderr)
         return 1
 
     games = data.setdefault("games", {})

@@ -103,8 +103,11 @@ def load_config(path: str | Path, device_path: str | Path | None = None) -> AppC
             continue
         windows_path = str(item.get("windows", "")).strip()
         steamos_path = str(item.get("steamos", "")).strip()
-        if not windows_path or not steamos_path:
-            raise ConfigError(f"У игры '{game_id}' должны быть заполнены windows и steamos.")
+        active_path = windows_path if platform_name == "windows" else steamos_path
+        if not active_path:
+            raise ConfigError(
+                f"У игры '{game_id}' должен быть заполнен путь для текущей платформы: {platform_name}."
+            )
         filters = _require_mapping(item.get("filters", {}), f"games.{game_id}.filters")
         try:
             FileSelector.from_config(filters)
