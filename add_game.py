@@ -83,8 +83,53 @@ def choose_existing(candidates: list[tuple[str, dict]], platform: str | None) ->
 
 def save_config(config_path: Path, data: dict) -> None:
     temporary = config_path.with_suffix(config_path.suffix + ".tmp")
-    temporary.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    dumped = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
+    temporary.write_text(add_filter_hints(dumped), encoding="utf-8")
     temporary.replace(config_path)
+
+
+def add_filter_hints(yaml_text: str) -> str:
+    """Добавляет комментарии к filter-шаблонам после safe_dump."""
+    output: list[str] = []
+    filters_indent: int | None = None
+    group: str | None = None
+    for line in yaml_text.splitlines():
+        stripped = line.lstrip()
+        indent = len(line) - len(stripped)
+        if filters_indent is not None and stripped and indent <= filters_indent:
+            filters_indent = None
+            group = None
+        if stripped == "filters:":
+            filters_indent = indent
+            output.append(line)
+            output.append(" " * (indent + 2) + "# include пустой — синхронизируются все файлы; exclude пустой — ничего не исключается.")
+            continue
+        if filters_indent is not None and stripped in {"include:", "exclude:"}:
+            group = stripped[:-1]
+            output.append(line)
+            continue
+        if filters_indent is not None and group and stripped.startswith("files:"):
+            output.append(" " * indent + "# Точные относительные пути, например: SaveGames/slot1.sav")
+        elif filters_indent is not None and group and stripped.startswith("glob:"):
+            output.append(" " * indent + "# Маски, например: '*.sav' или '**/*.tmp'")
+        elif filters_indent is not None and group and stripped.startswith("regex:"):
+            output.append(" " * indent + "# Регулярные выражения, например: '(^|/)backup-[0-9]+\\.sav$'")
+        output.append(line)
+    return "\n".join(output) + ("\n" if yaml_text.endswith("\n") else "")
+
+
+def ensure_filter_template(item: dict) -> None:
+    filters = item.get("filters")
+    if not isinstance(filters, dict):
+        filters = {}
+        item["filters"] = filters
+    for group_name in ("include", "exclude"):
+        group = filters.get(group_name)
+        if not isinstance(group, dict):
+            group = {}
+            filters[group_name] = group
+        for rule_name in ("files", "glob", "regex"):
+            group.setdefault(rule_name, [])
 
 
 def main() -> int:
@@ -135,6 +180,7 @@ def main() -> int:
                 print(f"Путь для {label} не заполнен; конфиг не изменён.", file=sys.stderr)
                 return 1
             item[field] = value
+        ensure_filter_template(item)
         save_config(config_path, data)
         print(f"Игра обновлена: {item.get('name', selected_id)} (ID: {selected_id})")
         return 0
@@ -151,6 +197,7 @@ def main() -> int:
 
     game_id = unique_id(make_game_id(name), games)
     games[game_id] = {"name": name, "enabled": True, "windows": windows, "steamos": steamos}
+    ensure_filter_template(games[game_id])
 
     save_config(config_path, data)
     print(f"Игра добавлена: {name} (ID: {game_id})")
