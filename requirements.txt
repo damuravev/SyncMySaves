@@ -1,3 +1,5 @@
 PyYAML>=6.0,<7
 paramiko>=3.4,<5
-pygame>=2.5,<3
+# pygame-ce сохраняет API/import pygame и предоставляет готовые Windows wheels
+# для актуальных версий Python, включая 3.14+.
+pygame-ce>=2.5.5,<3

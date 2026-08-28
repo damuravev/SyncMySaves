@@ -24,6 +24,11 @@ fi
 echo "[SaveSync] Updating pip..."
 .venv/bin/python -m pip install --upgrade pip
 
+if .venv/bin/python -m pip show pygame >/dev/null 2>&1; then
+    echo "[SaveSync] Replacing legacy pygame with pygame-ce..."
+    .venv/bin/python -m pip uninstall -y pygame
+fi
+
 echo "[SaveSync] Installing dependencies..."
 .venv/bin/python -m pip install -r requirements.txt
 

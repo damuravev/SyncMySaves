@@ -136,3 +136,5 @@ sync:
 Удаления по умолчанию не распространяются. При `delete_missing_files: true` они применяются только при наличии состояния прошлого успешного запуска. Журналы находятся в `logs/`, резервные копии — в `backups/`, состояние — в `state/`.
 
 SFTP host key рекомендуется заранее добавить в `known_hosts`; `allow_unknown_host: true` используйте только в доверенной сети. Проверка уведомлений: `run.bat --test-notification` или `run.sh --test-notification`.
+
+Для графического интерфейса используется `pygame-ce`, импортируемый в коде как `pygame`. В отличие от старого `pygame 2.6.1`, пакет содержит готовые Windows wheels для актуальных версий Python и не требует Visual Studio Build Tools.

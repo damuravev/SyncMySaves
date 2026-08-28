@@ -30,6 +30,13 @@ echo [SaveSync] Updating pip...
 ".venv\Scripts\python.exe" -m pip install --upgrade pip
 if errorlevel 1 goto :fail
 
+".venv\Scripts\python.exe" -m pip show pygame >nul 2>&1
+if not errorlevel 1 (
+    echo [SaveSync] Replacing legacy pygame with pygame-ce...
+    ".venv\Scripts\python.exe" -m pip uninstall -y pygame
+    if errorlevel 1 goto :fail
+)
+
 echo [SaveSync] Installing dependencies...
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 goto :fail
