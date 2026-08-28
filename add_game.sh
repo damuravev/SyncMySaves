@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -z "${SAVESYNC_TERMINAL:-}" && ! -t 0 ]] && command -v konsole >/dev/null 2>&1; then
+    exec konsole --hold -e env SAVESYNC_TERMINAL=1 bash "$script_dir/add_game.sh" "$@"
+fi
+
+cd -- "$script_dir"
 
 if [ ! -x ".venv/bin/python" ]; then
     echo "[ERROR] Virtual environment was not found. Run ./install.sh first." >&2

@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -z "${SAVESYNC_TERMINAL:-}" && ! -t 0 ]] && command -v konsole >/dev/null 2>&1; then
+    exec konsole --hold -e env SAVESYNC_TERMINAL=1 bash "$script_dir/install.sh" "$@"
+fi
+
+cd -- "$script_dir"
 
 echo "[SaveSync] Installing for SteamOS..."
 chmod +x run.sh add_game.sh
@@ -44,4 +49,4 @@ if [ ! -f "device.yaml" ]; then
 fi
 
 echo
- echo "[SaveSync] Installation completed successfully."
+echo "[SaveSync] Installation completed successfully."

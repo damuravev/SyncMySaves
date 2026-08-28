@@ -21,10 +21,70 @@ def unique_id(base: str, games: dict) -> str:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Добавить игру в config.yaml")
     parser.add_argument("--config", default="config.yaml")
+    parser.add_argument("--device-config", default=None)
+    parser.add_argument("--game-id", help="Дополнить существующую игру по ID")
     parser.add_argument("--name")
     parser.add_argument("--windows")
     parser.add_argument("--steamos")
     return parser.parse_args()
+
+
+def read_yaml(path: Path) -> dict:
+    if not path.is_file():
+        return {}
+    value = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return value if isinstance(value, dict) else {}
+
+
+def detect_platform(data: dict, config_path: Path, device_argument: str | None) -> str | None:
+    runtime = data.get("runtime", {}) or {}
+    platform = str(runtime.get("platform", "")).strip().lower() if isinstance(runtime, dict) else ""
+    device_path = Path(device_argument).expanduser() if device_argument else config_path.with_name("device.yaml")
+    if not device_path.is_absolute():
+        device_path = config_path.parent / device_path
+    device = read_yaml(device_path)
+    device_runtime = device.get("runtime", {}) or {}
+    if isinstance(device_runtime, dict) and device_runtime.get("platform"):
+        platform = str(device_runtime["platform"]).strip().lower()
+    return platform if platform in {"windows", "steamos"} else None
+
+
+def incomplete_games(games: dict, platform: str | None) -> list[tuple[str, dict]]:
+    result: list[tuple[str, dict]] = []
+    for game_id, item in games.items():
+        if not isinstance(item, dict):
+            continue
+        if platform:
+            other = "steamos" if platform == "windows" else "windows"
+            if not str(item.get(platform, "")).strip() and str(item.get(other, "")).strip():
+                result.append((str(game_id), item))
+        elif bool(str(item.get("windows", "")).strip()) != bool(str(item.get("steamos", "")).strip()):
+            result.append((str(game_id), item))
+    return result
+
+
+def choose_existing(candidates: list[tuple[str, dict]], platform: str | None) -> str | None:
+    if not candidates:
+        return None
+    label = "Windows" if platform == "windows" else "SteamOS" if platform == "steamos" else "второй платформы"
+    print(f"\nНайдены игры без пути для {label}:")
+    for index, (game_id, item) in enumerate(candidates, 1):
+        print(f"  {index}. {item.get('name', game_id)} ({game_id})")
+    print("  0. Добавить новую игру")
+    choice = input("Выберите игру для дополнения [1]: ").strip() or "1"
+    if choice == "0":
+        return None
+    try:
+        index = int(choice) - 1
+        return candidates[index][0] if 0 <= index < len(candidates) else ""
+    except ValueError:
+        return ""
+
+
+def save_config(config_path: Path, data: dict) -> None:
+    temporary = config_path.with_suffix(config_path.suffix + ".tmp")
+    temporary.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    temporary.replace(config_path)
 
 
 def main() -> int:
@@ -34,13 +94,50 @@ def main() -> int:
         print(f"Конфиг не найден: {config_path}", file=sys.stderr)
         return 1
     try:
-        data = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+        data = read_yaml(config_path)
     except (OSError, yaml.YAMLError) as exc:
         print(f"Не удалось прочитать конфиг: {exc}", file=sys.stderr)
         return 1
     if not isinstance(data, dict):
         print("Корень конфига должен быть YAML-объектом.", file=sys.stderr)
         return 1
+
+    games = data.setdefault("games", {})
+    if not isinstance(games, dict):
+        print("Раздел games должен быть YAML-объектом.", file=sys.stderr)
+        return 1
+    try:
+        platform = detect_platform(data, config_path, args.device_config)
+    except (OSError, yaml.YAMLError) as exc:
+        print(f"Не удалось прочитать device.yaml: {exc}", file=sys.stderr)
+        return 1
+
+    selected_id = args.game_id
+    if selected_id is None and args.name is None:
+        selected_id = choose_existing(incomplete_games(games, platform), platform)
+        if selected_id == "":
+            print("Некорректный номер игры.", file=sys.stderr)
+            return 1
+
+    if selected_id is not None:
+        item = games.get(selected_id)
+        if not isinstance(item, dict):
+            print(f"Игра с ID '{selected_id}' не найдена.", file=sys.stderr)
+            return 1
+        fields = (platform,) if platform else tuple(key for key in ("windows", "steamos") if not str(item.get(key, "")).strip())
+        for field in fields:
+            if field is None or str(item.get(field, "")).strip():
+                continue
+            supplied = args.windows if field == "windows" else args.steamos
+            label = "Windows" if field == "windows" else "SteamOS"
+            value = (supplied if supplied is not None else input(f"Путь к сохранениям в {label}: ")).strip()
+            if not value:
+                print(f"Путь для {label} не заполнен; конфиг не изменён.", file=sys.stderr)
+                return 1
+            item[field] = value
+        save_config(config_path, data)
+        print(f"Игра обновлена: {item.get('name', selected_id)} (ID: {selected_id})")
+        return 0
 
     name = (args.name or input("Название игры: ")).strip()
     windows = (args.windows if args.windows is not None else input("Путь к сохранениям в Windows (можно оставить пустым): ")).strip()
@@ -52,16 +149,10 @@ def main() -> int:
         print("Нужно указать путь хотя бы для одной платформы.", file=sys.stderr)
         return 1
 
-    games = data.setdefault("games", {})
-    if not isinstance(games, dict):
-        print("Раздел games должен быть YAML-объектом.", file=sys.stderr)
-        return 1
     game_id = unique_id(make_game_id(name), games)
     games[game_id] = {"name": name, "enabled": True, "windows": windows, "steamos": steamos}
 
-    temporary = config_path.with_suffix(config_path.suffix + ".tmp")
-    temporary.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
-    temporary.replace(config_path)
+    save_config(config_path, data)
     print(f"Игра добавлена: {name} (ID: {game_id})")
     return 0
 
