@@ -28,6 +28,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--test-notification", action="store_true", help="Показать тестовое системное уведомление и завершиться")
     parser.add_argument("--result-file", help=argparse.SUPPRESS)
     parser.add_argument("--progress-file", help=argparse.SUPPRESS)
+    parser.add_argument("--ui-mode", action="store_true", help=argparse.SUPPRESS)
     return parser.parse_args()
 
 
@@ -62,7 +63,7 @@ def main() -> int:
         int(log_cfg.get("backup_count", 5)),
         int(log_cfg.get("retention_days", 14)),
     )
-    notifications = NotificationManager(config.section("notifications"), logger)
+    notifications = NotificationManager({} if args.ui_mode else config.section("notifications"), logger)
     progress = ProgressWriter(args.progress_file)
 
     if args.test_notification:

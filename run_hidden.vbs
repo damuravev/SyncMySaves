@@ -1,5 +1,8 @@
-Set WshShell = CreateObject("WScript.Shell")
+Option Explicit
+
+Dim fso, shell, scriptDir, launcher
 Set fso = CreateObject("Scripting.FileSystemObject")
-launcher = fso.BuildPath(fso.GetParentFolderName(WScript.ScriptFullName), "run.bat")
-WshShell.Run Chr(34) & launcher & Chr(34), 0
-Set WshShell = Nothing
+Set shell = CreateObject("WScript.Shell")
+scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)
+launcher = fso.BuildPath(scriptDir, "run_ui.vbs")
+shell.Run "wscript.exe //nologo " & Chr(34) & launcher & Chr(34), 0, False

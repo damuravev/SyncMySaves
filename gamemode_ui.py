@@ -11,7 +11,7 @@ from pathlib import Path
 import pygame
 
 
-WIDTH, HEIGHT = 960, 600
+BASE_WIDTH, BASE_HEIGHT = 960, 600
 FPS = 30
 SUCCESS_CLOSE_SECONDS = 7
 ERROR_CLOSE_SECONDS = 15
@@ -109,16 +109,17 @@ def is_close_event(event: pygame.event.Event, result_ready: bool) -> bool:
 
 
 def main() -> int:
-    os.environ.setdefault("SDL_VIDEO_CENTERED", "1")
     pygame.init()
     pygame.joystick.init()
 
-    screen = pygame.display.set_mode((WIDTH, HEIGHT))
+    screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+    width, height = screen.get_size()
+    scale = min(width / BASE_WIDTH, height / BASE_HEIGHT)
     pygame.display.set_caption("SaveSync")
     clock = pygame.time.Clock()
-    title_font = load_font(42, bold=True)
-    body_font = load_font(29)
-    small_font = load_font(23)
+    title_font = load_font(max(28, round(42 * scale)), bold=True)
+    body_font = load_font(max(21, round(29 * scale)))
+    small_font = load_font(max(17, round(23 * scale)))
 
     joysticks = []
     for index in range(pygame.joystick.get_count()):
@@ -141,6 +142,7 @@ def main() -> int:
         str(result_file),
         "--progress-file",
         str(progress_file),
+        "--ui-mode",
     ]
     process = subprocess.Popen(command, cwd=Path(__file__).parent)
     started = time.monotonic()
@@ -187,13 +189,13 @@ def main() -> int:
                 running = False
 
         title_surface = title_font.render(title, True, (245, 245, 245))
-        screen.blit(title_surface, ((WIDTH - title_surface.get_width()) // 2, 105))
+        screen.blit(title_surface, ((width - title_surface.get_width()) // 2, round(105 * scale)))
 
-        y = 220
-        for line in wrap_text(message, body_font, WIDTH - 160):
+        y = round(220 * scale)
+        for line in wrap_text(message, body_font, width - round(160 * scale)):
             surface = body_font.render(line, True, (225, 225, 225))
-            screen.blit(surface, ((WIDTH - surface.get_width()) // 2, y))
-            y += 42
+            screen.blit(surface, ((width - surface.get_width()) // 2, y))
+            y += round(42 * scale)
 
         if result is None:
             progress = read_progress(progress_file)
@@ -203,20 +205,23 @@ def main() -> int:
             done_files = int(progress.get("files_done", 0))
             ratio = (done_bytes / total_bytes) if total_bytes else ((done_files / total_files) if total_files else 0.0)
             ratio = max(0.0, min(1.0, ratio))
-            bar_x, bar_y, bar_w, bar_h = 120, 355, WIDTH - 240, 28
-            pygame.draw.rect(screen, (55, 60, 69), (bar_x, bar_y, bar_w, bar_h), border_radius=9)
-            pygame.draw.rect(screen, (71, 156, 255), (bar_x, bar_y, int(bar_w * ratio), bar_h), border_radius=9)
+            bar_w = min(width - round(160 * scale), round(720 * scale))
+            bar_x = (width - bar_w) // 2
+            bar_y, bar_h = round(355 * scale), max(18, round(28 * scale))
+            radius = max(6, round(9 * scale))
+            pygame.draw.rect(screen, (55, 60, 69), (bar_x, bar_y, bar_w, bar_h), border_radius=radius)
+            pygame.draw.rect(screen, (71, 156, 255), (bar_x, bar_y, int(bar_w * ratio), bar_h), border_radius=radius)
             current_path = str(progress.get("path", ""))
             if current_path:
                 path_line = current_path if len(current_path) <= 72 else "…" + current_path[-71:]
                 path_surface = small_font.render(path_line, True, (190, 195, 205))
-                screen.blit(path_surface, ((WIDTH - path_surface.get_width()) // 2, 405))
+                screen.blit(path_surface, ((width - path_surface.get_width()) // 2, round(405 * scale)))
 
         if operation_line:
             operation_surface = small_font.render(operation_line, True, (190, 195, 205))
-            screen.blit(operation_surface, ((WIDTH - operation_surface.get_width()) // 2, HEIGHT - 125))
+            screen.blit(operation_surface, ((width - operation_surface.get_width()) // 2, height - round(125 * scale)))
         hint_surface = small_font.render(hint, True, (170, 175, 185))
-        screen.blit(hint_surface, ((WIDTH - hint_surface.get_width()) // 2, HEIGHT - 85))
+        screen.blit(hint_surface, ((width - hint_surface.get_width()) // 2, height - round(85 * scale)))
         pygame.display.flip()
         clock.tick(FPS)
 
