@@ -1,0 +1,46 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+try:
+    import yaml  # noqa: F401
+except ModuleNotFoundError:
+    yaml = None
+
+from core.game_id import make_game_id
+
+if yaml is not None:
+    from core.config import load_config
+
+
+@unittest.skipIf(yaml is None, "PyYAML не установлен в системном Python")
+class ConfigTests(unittest.TestCase):
+    def test_device_config_overrides_role_and_transport(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config.yaml").write_text(
+                "paths:\n  sftp_sync_root: /saves\n"
+                "games:\n  game:\n    windows: 'C:\\\\Saves'\n    steamos: /deck/saves\n",
+                encoding="utf-8",
+            )
+            (root / "device.yaml").write_text(
+                "runtime:\n  platform: windows\nstorage:\n  mode: sftp\n"
+                "sftp:\n  host: localhost\n",
+                encoding="utf-8",
+            )
+            config = load_config(root / "config.yaml")
+            self.assertEqual(config.platform, "windows")
+            self.assertEqual(config.storage_mode, "sftp")
+
+
+
+class GameIdTests(unittest.TestCase):
+    def test_game_id_uses_transliterated_consonants_and_digits(self):
+        self.assertEqual(make_game_id("Cyberpunk 2077"), "cybrpnk2077")
+        self.assertEqual(make_game_id("Ведьмак 3"), "vdmk3")
+
+
+if __name__ == "__main__":
+    unittest.main()

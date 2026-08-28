@@ -32,6 +32,10 @@ if [ ! -f "config.yaml" ]; then
     echo "[SaveSync] Created config.yaml from config.example.yaml."
     echo "[SaveSync] Edit config.yaml before the first run."
 fi
+if [ ! -f "device.yaml" ]; then
+    cp device.steamos.example.yaml device.yaml
+    echo "[SaveSync] Created local device.yaml for SteamOS."
+fi
 
 echo
  echo "[SaveSync] Installation completed successfully."

@@ -7,22 +7,27 @@ from pathlib import Path
 
 from core.backup import BackupManager
 from core.config import load_config, resolve_from_config
+from core.config_sync import sync_common_config
 from core.errors import SaveSyncError, TransportError
+from core.file_filter import FileSelector
 from core.lock import SingleInstanceLock
 from core.logger import setup_logging
 from core.notifications import NotificationManager
+from core.progress import ProgressWriter
 from core.sftp_client import connect_sftp
 from core.sync_engine import SyncEngine
 from core.state import StateStore
-from core.transport_factory import create_game_transports
+from core.transport_factory import create_game_transports, create_shared_transport
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Синхронизация сохранений Windows ↔ SteamOS")
     parser.add_argument("--config", default="config.yaml", help="Путь к YAML-конфигу")
+    parser.add_argument("--device-config", default=None, help="Путь к локальному конфигу устройства (по умолчанию device.yaml рядом)")
     parser.add_argument("--dry-run", action="store_true", help="Только показать план без изменений")
     parser.add_argument("--test-notification", action="store_true", help="Показать тестовое системное уведомление и завершиться")
     parser.add_argument("--result-file", help=argparse.SUPPRESS)
+    parser.add_argument("--progress-file", help=argparse.SUPPRESS)
     return parser.parse_args()
 
 
@@ -41,7 +46,7 @@ def write_result(path: str | None, status: str, title: str, message: str) -> Non
 def main() -> int:
     args = parse_args()
     try:
-        config = load_config(args.config)
+        config = load_config(args.config, args.device_config)
     except Exception as exc:
         message = f"Ошибка загрузки конфига: {exc}"
         print(message, file=sys.stderr)
@@ -58,6 +63,7 @@ def main() -> int:
         int(log_cfg.get("retention_days", 14)),
     )
     notifications = NotificationManager(config.section("notifications"), logger)
+    progress = ProgressWriter(args.progress_file)
 
     if args.test_notification:
         notifications.send("success", "SaveSync", "Тестовое уведомление работает.", force=True)
@@ -72,10 +78,34 @@ def main() -> int:
 
     try:
         with SingleInstanceLock(lock_path):
-            logger.info("SaveSync стартовал. platform=%s dry_run=%s", config.platform, config.dry_run or args.dry_run)
-            if config.platform == "steamos":
+            logger.info("SaveSync стартовал. platform=%s storage=%s dry_run=%s", config.platform, config.storage_mode, config.dry_run or args.dry_run)
+            if config.storage_mode == "sftp":
                 sftp_ssh, sftp_client = connect_sftp(config.section("sftp"), logger)
 
+            config_sync = config.section("config_sync")
+            if bool(config_sync.get("enabled", False)):
+                if config.device_config_path is None:
+                    raise SaveSyncError("Для config_sync нужен отдельный device.yaml, чтобы роль и секреты не синхронизировались.")
+                common_sftp = config.common_raw.get("sftp", {}) or {}
+                if isinstance(common_sftp, dict) and common_sftp.get("auth"):
+                    raise SaveSyncError("Перенесите sftp.auth из общего config.yaml в локальный device.yaml перед включением config_sync.")
+                shared_config = create_shared_transport(config, sftp_client, str(config_sync.get("directory", ".savesync")))
+                try:
+                    direction = sync_common_config(
+                        config.config_path, shared_config, str(config_sync.get("filename", "config.yaml")),
+                        float(config.section("sync").get("mtime_tolerance_seconds", 2)),
+                        config.dry_run or args.dry_run, logger,
+                    )
+                finally:
+                    if config.storage_mode == "local":
+                        shared_config.close()
+                if direction == "download" and not (config.dry_run or args.dry_run):
+                    previous_mode = config.storage_mode
+                    config = load_config(args.config, args.device_config)
+                    if config.storage_mode != previous_mode:
+                        raise SaveSyncError("Общий конфиг изменил storage.mode; перезапустите SaveSync.")
+
+            runtime = config.section("runtime")
             sync_cfg = config.section("sync")
             backup_cfg = config.section("backup")
             backup = BackupManager(
@@ -92,10 +122,12 @@ def main() -> int:
                 backup_before_overwrite=bool(sync_cfg.get("backup_before_overwrite", True)),
                 temp_suffix=str(sync_cfg.get("temp_suffix", ".savesync.tmp")),
                 backup_manager=backup,
+                progress_callback=progress,
             )
 
             total_copied = total_failed = 0
-            for game in config.games:
+            for game_index, game in enumerate(config.games, 1):
+                progress.set_game(game_index, len(config.games))
                 logger.info("Игра: %s (%s)", game.name, game.game_id)
                 left, right = create_game_transports(config, game, sftp_client)
                 try:
@@ -107,6 +139,7 @@ def main() -> int:
                         delete_missing_files=bool(sync_cfg.get("delete_missing_files", False)),
                         left_name=local_name,
                         right_name="общее хранилище",
+                        selector=FileSelector.from_config(game.filters),
                     )
                     total_copied += stats.copied
                     total_failed += stats.failed
@@ -115,7 +148,7 @@ def main() -> int:
                 finally:
                     left.close()
                     # Общий SFTP-клиент закрывается ниже.
-                    if config.platform == "windows":
+                    if config.storage_mode == "local":
                         right.close()
 
             if total_failed:

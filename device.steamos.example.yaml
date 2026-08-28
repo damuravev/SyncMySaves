@@ -1,0 +1,19 @@
+# Этот файл локален для устройства и не синхронизируется.
+runtime:
+  platform: steamos
+
+storage:
+  mode: sftp  # local | sftp
+
+# Для local укажите локальную/смонтированную общую папку:
+# paths:
+#   local_sync_root: '/mnt/saves'
+
+sftp:
+  auth:
+    type: key  # key | password
+    password: null
+    key_file: '/home/deck/.ssh/id_ed25519'
+    passphrase: null
+    known_hosts_file: '/home/deck/.ssh/known_hosts'
+    allow_unknown_host: false

@@ -39,6 +39,10 @@ if not exist "config.yaml" (
     echo [SaveSync] Created config.yaml from config.example.yaml.
     echo [SaveSync] Edit config.yaml before the first run.
 )
+if not exist "device.yaml" (
+    copy /Y "device.windows.example.yaml" "device.yaml" >nul
+    echo [SaveSync] Created local device.yaml for Windows.
+)
 
 echo.
 echo [SaveSync] Installation completed successfully.

@@ -64,6 +64,23 @@ def read_result(path: Path, return_code: int) -> dict:
         }
 
 
+def read_progress(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def format_bytes(value: float) -> str:
+    units = ("Б", "КБ", "МБ", "ГБ")
+    value = max(0.0, float(value))
+    for unit in units:
+        if value < 1024 or unit == units[-1]:
+            return f"{value:.1f} {unit}" if unit != "Б" else f"{value:.0f} {unit}"
+        value /= 1024
+    return f"{value:.1f} ГБ"
+
+
 def is_close_event(event: pygame.event.Event, result_ready: bool) -> bool:
     if event.type == pygame.QUIT:
         return True
@@ -109,7 +126,12 @@ def main() -> int:
         joystick.init()
         joysticks.append(joystick)
 
-    result_file = Path(tempfile.mkstemp(prefix="savesync-result-", suffix=".json")[1])
+    result_fd, result_name = tempfile.mkstemp(prefix="savesync-result-", suffix=".json")
+    os.close(result_fd)
+    progress_fd, progress_name = tempfile.mkstemp(prefix="savesync-progress-", suffix=".json")
+    os.close(progress_fd)
+    result_file = Path(result_name)
+    progress_file = Path(progress_name)
     command = [
         sys.executable,
         str(Path(__file__).with_name("save_sync.py")),
@@ -117,6 +139,8 @@ def main() -> int:
         "config.yaml",
         "--result-file",
         str(result_file),
+        "--progress-file",
+        str(progress_file),
     ]
     process = subprocess.Popen(command, cwd=Path(__file__).parent)
     started = time.monotonic()
@@ -137,10 +161,19 @@ def main() -> int:
 
         screen.fill((24, 27, 32))
         if result is None:
+            progress = read_progress(progress_file)
             dots = "." * (int((time.monotonic() - started) * 2) % 4)
             title = "SaveSync"
-            message = f"Идёт синхронизация{dots}"
-            hint = "Не закрывайте приложение"
+            game = str(progress.get("game", ""))
+            done = int(progress.get("files_done", 0))
+            total = int(progress.get("files_total", 0))
+            game_index = int(progress.get("game_index", 0))
+            game_count = int(progress.get("game_count", 0))
+            speed = float(progress.get("speed_bps", 0))
+            operation = str(progress.get("message", "Идёт синхронизация…"))
+            message = game or f"Идёт синхронизация{dots}"
+            operation_line = operation
+            hint = f"Игра {game_index}/{game_count} · Файлы {done}/{total} · {format_bytes(speed)}/с" if game_count else "Не закрывайте приложение"
         else:
             title = str(result.get("title", "SaveSync"))
             message = str(result.get("message", "Операция завершена."))
@@ -148,6 +181,7 @@ def main() -> int:
             close_after = ERROR_CLOSE_SECONDS if status == "error" else SUCCESS_CLOSE_SECONDS
             elapsed = time.monotonic() - (result_shown_at or time.monotonic())
             remaining = max(0, int(close_after - elapsed + 0.999))
+            operation_line = ""
             hint = f"Закроется автоматически через {remaining} сек. Нажмите любую кнопку, чтобы закрыть сейчас"
             if elapsed >= close_after:
                 running = False
@@ -161,6 +195,26 @@ def main() -> int:
             screen.blit(surface, ((WIDTH - surface.get_width()) // 2, y))
             y += 42
 
+        if result is None:
+            progress = read_progress(progress_file)
+            total_bytes = int(progress.get("game_bytes_total", 0))
+            done_bytes = int(progress.get("game_bytes_done", 0))
+            total_files = int(progress.get("files_total", 0))
+            done_files = int(progress.get("files_done", 0))
+            ratio = (done_bytes / total_bytes) if total_bytes else ((done_files / total_files) if total_files else 0.0)
+            ratio = max(0.0, min(1.0, ratio))
+            bar_x, bar_y, bar_w, bar_h = 120, 355, WIDTH - 240, 28
+            pygame.draw.rect(screen, (55, 60, 69), (bar_x, bar_y, bar_w, bar_h), border_radius=9)
+            pygame.draw.rect(screen, (71, 156, 255), (bar_x, bar_y, int(bar_w * ratio), bar_h), border_radius=9)
+            current_path = str(progress.get("path", ""))
+            if current_path:
+                path_line = current_path if len(current_path) <= 72 else "…" + current_path[-71:]
+                path_surface = small_font.render(path_line, True, (190, 195, 205))
+                screen.blit(path_surface, ((WIDTH - path_surface.get_width()) // 2, 405))
+
+        if operation_line:
+            operation_surface = small_font.render(operation_line, True, (190, 195, 205))
+            screen.blit(operation_surface, ((WIDTH - operation_surface.get_width()) // 2, HEIGHT - 125))
         hint_surface = small_font.render(hint, True, (170, 175, 185))
         screen.blit(hint_surface, ((WIDTH - hint_surface.get_width()) // 2, HEIGHT - 85))
         pygame.display.flip()
@@ -170,6 +224,7 @@ def main() -> int:
         process.terminate()
     try:
         result_file.unlink(missing_ok=True)
+        progress_file.unlink(missing_ok=True)
     except Exception:
         pass
     pygame.quit()

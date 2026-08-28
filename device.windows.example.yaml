@@ -1,0 +1,19 @@
+# Этот файл локален для устройства и не синхронизируется.
+runtime:
+  platform: windows
+
+storage:
+  mode: local  # local | sftp
+
+paths:
+  local_sync_root: 'D:\\sftpuser\\saves'
+
+# Используется, только если storage.mode: sftp.
+sftp:
+  auth:
+    type: key  # key | password
+    password: null
+    key_file: 'C:\\Users\\User\\.ssh\\id_ed25519'
+    passphrase: null
+    known_hosts_file: 'C:\\Users\\User\\.ssh\\known_hosts'
+    allow_unknown_host: false

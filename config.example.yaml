@@ -1,14 +1,14 @@
 runtime:
-  platform: windows   # windows | steamos
   dry_run: false
   lock_file: .savesync.lock
   state_directory: ./state
 
 paths:
-  # Windows: локальная папка, опубликованная через SFTP.
-  windows_sync_root: 'D:\\sftpuser\\saves'
-  # SteamOS: корень на SFTP-сервере Windows. Обычно путь внутри SFTP/chroot.
+  # Общий путь, видимый SFTP-клиенту. Локальный корень задаётся в device.yaml.
   sftp_sync_root: '/saves'
+
+# Роль устройства и local/sftp задаются только в device.yaml.
+storage: {}
 
 sftp:
   host: 192.168.1.10
@@ -17,13 +17,13 @@ sftp:
   connect_timeout_seconds: 10
   retries: 3
   retry_delay_seconds: 5
-  auth:
-    type: key          # key | password
-    password: null
-    key_file: '/home/deck/.ssh/id_ed25519'
-    passphrase: null
-    known_hosts_file: '/home/deck/.ssh/known_hosts'
-    allow_unknown_host: false
+
+# Опционально синхронизирует только этот общий config.yaml. device.yaml и секреты
+# никогда не отправляются. Включайте после проверки путей и SFTP на обоих устройствах.
+config_sync:
+  enabled: false
+  directory: '.savesync'
+  filename: 'config.yaml'
 
 sync:
   mtime_tolerance_seconds: 2
@@ -55,6 +55,16 @@ games:
     enabled: true
     windows: 'C:\\Users\\User\\AppData\\Local\\Larian Studios\\Baldur''s Gate 3\\PlayerProfiles'
     steamos: '/home/deck/.local/share/Steam/steamapps/compatdata/1086940/pfx/drive_c/users/steamuser/AppData/Local/Larian Studios/Baldur''s Gate 3/PlayerProfiles'
+    # Все условия include объединяются по правилу «ИЛИ», затем применяются exclude.
+    filters:
+      include:
+        glob: ['**/*.lsv', '*.lsv']
+        # files: ['Savegames/Profile/save.lsv']
+        # regex: ['(^|/)Savegames/.*\\.lsv$']
+      exclude:
+        glob: ['**/*.tmp', '**/Cache/**']
+        # files: ['unwanted.sav']
+        # regex: ['(^|/)backup-[0-9]+\\.sav$']
 
   cp2077:
     name: "Cyberpunk 2077"
