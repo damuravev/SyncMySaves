@@ -4,6 +4,7 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
 echo "[SaveSync] Installing for SteamOS..."
+chmod +x run.sh add_game.sh
 
 if ! command -v python3 >/dev/null 2>&1; then
     echo "[ERROR] python3 was not found." >&2

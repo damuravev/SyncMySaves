@@ -77,14 +77,18 @@ games:
 
 Добавить игру без ручного редактирования YAML можно кроссплатформенной утилитой:
 
+```powershell
+.\add_game.bat
+```
+
 ```bash
-python add_game.py
+./add_game.sh
 ```
 
 Она запросит название и два пути. ID строится автоматически из согласных латинских букв и цифр (русское название предварительно транслитерируется), а при совпадении добавляется числовой суффикс. Есть и неинтерактивный режим:
 
 ```bash
-python add_game.py --name "Cyberpunk 2077" --windows "C:\Saves" --steamos "/home/deck/saves"
+./add_game.sh --name "Cyberpunk 2077" --windows "C:\Saves" --steamos "/home/deck/saves"
 ```
 
 ## Синхронизация общего конфига
