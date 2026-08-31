@@ -14,10 +14,10 @@ if [[ "$game_mode" == true && -x ".venv/bin/python" ]]; then
     exec .venv/bin/python gamemode_ui.py
 fi
 
-# При запуске из Dolphin открываем удерживаемый терминал, чтобы вывод и ошибки
-# не исчезали вместе с завершившимся shell-процессом.
+# При запуске из Dolphin открываем терминал с дружелюбным завершением:
+# успешный запуск закрывается сам, ошибка ждёт Enter.
 if [[ -z "${SAVESYNC_TERMINAL:-}" && ! -t 0 ]] && command -v konsole >/dev/null 2>&1; then
-    exec konsole --hold -e env SAVESYNC_TERMINAL=1 bash "$script_dir/run.sh" "$@"
+    exec konsole -e env SAVESYNC_TERMINAL=1 bash "$script_dir/terminal_wrapper.sh" "$script_dir/run.sh" "$@"
 fi
 
 if [ ! -x ".venv/bin/python" ]; then

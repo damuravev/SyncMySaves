@@ -3,13 +3,13 @@ set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -z "${SAVESYNC_TERMINAL:-}" && ! -t 0 ]] && command -v konsole >/dev/null 2>&1; then
-    exec konsole --hold -e env SAVESYNC_TERMINAL=1 bash "$script_dir/install.sh" "$@"
+    exec konsole -e env SAVESYNC_TERMINAL=1 bash "$script_dir/terminal_wrapper.sh" "$script_dir/install.sh" "$@"
 fi
 
 cd -- "$script_dir"
 
 echo "[SaveSync] Installing for SteamOS..."
-chmod +x run.sh add_game.sh
+chmod +x run.sh add_game.sh sync_config.sh terminal_wrapper.sh
 
 if ! command -v python3 >/dev/null 2>&1; then
     echo "[ERROR] python3 was not found." >&2

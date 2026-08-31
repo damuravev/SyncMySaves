@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import posixpath
 import stat
-from contextlib import contextmanager
-
-import paramiko
+from typing import Any
 
 from .errors import TransportError
 from .models import FileInfo
@@ -12,7 +10,7 @@ from .transport import Transport
 
 
 class SftpTransport(Transport):
-    def __init__(self, sftp: paramiko.SFTPClient, root: str):
+    def __init__(self, sftp: Any, root: str):
         self.sftp = sftp
         self.root = root.rstrip("/") or "/"
 

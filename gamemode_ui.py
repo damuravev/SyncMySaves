@@ -173,9 +173,18 @@ def main() -> int:
             game_count = int(progress.get("game_count", 0))
             speed = float(progress.get("speed_bps", 0))
             operation = str(progress.get("message", "Идёт синхронизация…"))
+            direction = str(progress.get("direction", "Подготовка…"))
+            direction_line = f"Направление: {direction}"
+            done_bytes = int(progress.get("game_bytes_done", 0))
+            total_bytes = int(progress.get("game_bytes_total", 0))
             message = game or f"Идёт синхронизация{dots}"
-            operation_line = operation
-            hint = f"Игра {game_index}/{game_count} · Файлы {done}/{total} · {format_bytes(speed)}/с" if game_count else "Не закрывайте приложение"
+            operation_line = f"Статус: {operation}"
+            byte_progress = f"{format_bytes(done_bytes)} / {format_bytes(total_bytes)}" if total_bytes else "объём определяется"
+            hint = (
+                f"Игра {game_index}/{game_count} · Файлы {done}/{total} · "
+                f"Передано {byte_progress} · Скорость {format_bytes(speed)}/с"
+                if game_count else "Не закрывайте приложение"
+            )
         else:
             title = str(result.get("title", "SaveSync"))
             message = str(result.get("message", "Операция завершена."))
@@ -184,6 +193,7 @@ def main() -> int:
             elapsed = time.monotonic() - (result_shown_at or time.monotonic())
             remaining = max(0, int(close_after - elapsed + 0.999))
             operation_line = ""
+            direction_line = ""
             hint = f"Закроется автоматически через {remaining} сек. Нажмите любую кнопку, чтобы закрыть сейчас"
             if elapsed >= close_after:
                 running = False
@@ -196,6 +206,10 @@ def main() -> int:
             surface = body_font.render(line, True, (225, 225, 225))
             screen.blit(surface, ((width - surface.get_width()) // 2, y))
             y += round(42 * scale)
+
+        if direction_line:
+            direction_surface = body_font.render(direction_line, True, (110, 184, 255))
+            screen.blit(direction_surface, ((width - direction_surface.get_width()) // 2, round(285 * scale)))
 
         if result is None:
             progress = read_progress(progress_file)
@@ -214,14 +228,17 @@ def main() -> int:
             current_path = str(progress.get("path", ""))
             if current_path:
                 path_line = current_path if len(current_path) <= 72 else "…" + current_path[-71:]
-                path_surface = small_font.render(path_line, True, (190, 195, 205))
+                path_surface = small_font.render(f"Файл: {path_line}", True, (190, 195, 205))
                 screen.blit(path_surface, ((width - path_surface.get_width()) // 2, round(405 * scale)))
 
         if operation_line:
             operation_surface = small_font.render(operation_line, True, (190, 195, 205))
             screen.blit(operation_surface, ((width - operation_surface.get_width()) // 2, height - round(125 * scale)))
-        hint_surface = small_font.render(hint, True, (170, 175, 185))
-        screen.blit(hint_surface, ((width - hint_surface.get_width()) // 2, height - round(85 * scale)))
+        hint_y = height - round(85 * scale)
+        for hint_line in wrap_text(hint, small_font, width - round(80 * scale)):
+            hint_surface = small_font.render(hint_line, True, (170, 175, 185))
+            screen.blit(hint_surface, ((width - hint_surface.get_width()) // 2, hint_y))
+            hint_y += round(28 * scale)
         pygame.display.flip()
         clock.tick(FPS)
 

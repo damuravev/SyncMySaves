@@ -25,6 +25,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--config", default="config.yaml", help="Путь к YAML-конфигу")
     parser.add_argument("--device-config", default=None, help="Путь к локальному конфигу устройства (по умолчанию device.yaml рядом)")
     parser.add_argument("--dry-run", action="store_true", help="Только показать план без изменений")
+    parser.add_argument("--config-sync-only", action="store_true", help="Синхронизировать только общий config.yaml и завершиться")
     parser.add_argument("--test-notification", action="store_true", help="Показать тестовое системное уведомление и завершиться")
     parser.add_argument("--result-file", help=argparse.SUPPRESS)
     parser.add_argument("--progress-file", help=argparse.SUPPRESS)
@@ -42,6 +43,16 @@ def write_result(path: str | None, status: str, title: str, message: str) -> Non
         )
     except Exception:
         pass
+
+
+def describe_config_sync(direction: str, dry_run: bool) -> str:
+    if direction == "none":
+        return "Общий config.yaml уже совпадает на устройстве и в хранилище."
+    if direction == "upload":
+        action = "будет отправлен" if dry_run else "отправлен"
+        return f"Локальный config.yaml {action} в общее хранилище."
+    action = "будет загружен" if dry_run else "загружен"
+    return f"Более новый config.yaml из общего хранилища {action} на устройство."
 
 
 def main() -> int:
@@ -84,15 +95,25 @@ def main() -> int:
                 sftp_ssh, sftp_client = connect_sftp(config.section("sftp"), logger)
 
             config_sync = config.section("config_sync")
-            if bool(config_sync.get("enabled", False)):
+            config_sync_enabled = bool(config_sync.get("enabled", False))
+            if args.config_sync_only and not config_sync_enabled:
+                raise SaveSyncError("Включите config_sync.enabled: true в общем config.yaml.")
+            config_direction = "none"
+            if config_sync_enabled:
                 if config.device_config_path is None:
                     raise SaveSyncError("Для config_sync нужен отдельный device.yaml, чтобы роль и секреты не синхронизировались.")
                 common_sftp = config.common_raw.get("sftp", {}) or {}
                 if isinstance(common_sftp, dict) and common_sftp.get("auth"):
                     raise SaveSyncError("Перенесите sftp.auth из общего config.yaml в локальный device.yaml перед включением config_sync.")
+                local_name = "Windows" if config.platform == "windows" else "SteamOS"
+                progress({
+                    "phase": "config", "game": "Общий config.yaml",
+                    "direction": f"{local_name} ↔ общее хранилище",
+                    "message": "Сравнение общего конфига…",
+                })
                 shared_config = create_shared_transport(config, sftp_client, str(config_sync.get("directory", ".savesync")))
                 try:
-                    direction = sync_common_config(
+                    config_direction = sync_common_config(
                         config.config_path, shared_config, str(config_sync.get("filename", "config.yaml")),
                         float(config.section("sync").get("mtime_tolerance_seconds", 2)),
                         config.dry_run or args.dry_run, logger,
@@ -100,11 +121,18 @@ def main() -> int:
                 finally:
                     if config.storage_mode == "local":
                         shared_config.close()
-                if direction == "download" and not (config.dry_run or args.dry_run):
+                if config_direction == "download" and not (config.dry_run or args.dry_run):
                     previous_mode = config.storage_mode
                     config = load_config(args.config, args.device_config)
                     if config.storage_mode != previous_mode:
                         raise SaveSyncError("Общий конфиг изменил storage.mode; перезапустите SaveSync.")
+
+            if args.config_sync_only:
+                message = describe_config_sync(config_direction, config.dry_run or args.dry_run)
+                logger.info(message)
+                print(message)
+                write_result(args.result_file, "success", "Проверка общего конфига завершена", message)
+                return 0
 
             runtime = config.section("runtime")
             sync_cfg = config.section("sync")

@@ -49,7 +49,12 @@ class SyncEngine:
                   selector: FileSelector | None = None) -> SyncStats:
         selector = selector or FileSelector()
         eligible = lambda p: not p.endswith(self.temp_suffix) and selector.allows(p)
-        self.progress_callback({"phase": "scan", "game": game_name, "message": "Сканирование файлов…"})
+        self.progress_callback({
+            "phase": "scan", "game": game_name,
+            "source_name": left_name, "destination_name": right_name,
+            "direction": f"{left_name} ↔ {right_name}",
+            "message": "Сканирование и сравнение файлов…",
+        })
         left_files = {p: i for p, i in left.scan().items() if eligible(p)}
         right_files = {p: i for p, i in right.scan().items() if eligible(p)}
         stats = SyncStats()
@@ -68,6 +73,12 @@ class SyncEngine:
                     "[%s] Файл удалён в %s. Удаление копии из %s: %s",
                     game_name, missing_name, existing_name, path,
                 )
+                self.progress_callback({
+                    "phase": "delete", "game": game_name, "path": path,
+                    "source_name": existing_name, "destination_name": missing_name,
+                    "direction": f"Удаление из {existing_name}",
+                    "message": f"Файл был удалён в {missing_name}; удаляется оставшаяся копия…",
+                })
                 if not self.dry_run:
                     try:
                         if self.backup_before_overwrite:
@@ -91,7 +102,8 @@ class SyncEngine:
         self.progress_callback({
             "phase": "copy", "game": game_name, "files_done": 0,
             "files_total": len(work), "game_bytes_done": 0, "game_bytes_total": total_bytes,
-            "message": "Подготовка синхронизации…",
+            "direction": f"{left_name} ↔ {right_name}",
+            "message": "План синхронизации построен…",
         })
         game_bytes_done = 0
         for action in plan:
@@ -120,17 +132,21 @@ class SyncEngine:
                 self.progress_callback({"phase": "copy", "game": game_name, "path": action.relative_path,
                                         "files_done": done, "files_total": len(work),
                                         "game_bytes_done": game_bytes_done, "game_bytes_total": total_bytes,
-                                        "message": "Dry run"})
+                                        "source_name": source_name, "destination_name": destination_name,
+                                        "direction": f"{source_name} → {destination_name}",
+                                        "message": "Dry run: файл был бы скопирован"})
                 continue
 
             try:
                 destination_backup_name = self._backup_location_name(destination_name)
                 if action.action == ActionType.COPY_LEFT_TO_RIGHT:
                     self._copy(left, right, action, game_id, destination_backup_name, game_name,
-                               done, len(work), game_bytes_done, total_bytes)
+                               done, len(work), game_bytes_done, total_bytes,
+                               source_name, destination_name)
                 else:
                     self._copy(right, left, action, game_id, destination_backup_name, game_name,
-                               done, len(work), game_bytes_done, total_bytes)
+                               done, len(work), game_bytes_done, total_bytes,
+                               source_name, destination_name)
                 stats.copied += 1
             except Exception:
                 stats.failed += 1
@@ -140,6 +156,8 @@ class SyncEngine:
             self.progress_callback({"phase": "copy", "game": game_name, "path": action.relative_path,
                                     "files_done": done, "files_total": len(work),
                                     "game_bytes_done": game_bytes_done, "game_bytes_total": total_bytes,
+                                    "source_name": source_name, "destination_name": destination_name,
+                                    "direction": f"{source_name} → {destination_name}",
                                     "message": "Файл обработан"})
 
         if not self.dry_run and stats.failed == 0:
@@ -150,7 +168,8 @@ class SyncEngine:
 
     def _copy(self, source: Transport, destination: Transport, action: SyncAction,
               game_id: str, destination_backup_name: str, game_name: str,
-              files_done: int, files_total: int, game_bytes_done: int, game_bytes_total: int) -> None:
+              files_done: int, files_total: int, game_bytes_done: int, game_bytes_total: int,
+              source_name: str, destination_name: str) -> None:
         path = action.relative_path
         temp_path = path + self.temp_suffix
         destination.make_parent_dirs(path)
@@ -175,6 +194,8 @@ class SyncEngine:
                         "file_bytes_done": file_done, "file_bytes_total": file_total,
                         "game_bytes_done": game_bytes_done + file_done,
                         "game_bytes_total": game_bytes_total, "bytes_delta": len(chunk),
+                        "source_name": source_name, "destination_name": destination_name,
+                        "direction": f"{source_name} → {destination_name}",
                         "message": "Передача файла…",
                     })
             if self.verify_sha256:
@@ -184,6 +205,8 @@ class SyncEngine:
                     "file_bytes_done": file_done, "file_bytes_total": file_total,
                     "game_bytes_done": game_bytes_done + file_done,
                     "game_bytes_total": game_bytes_total,
+                    "source_name": source_name, "destination_name": destination_name,
+                    "direction": f"{source_name} → {destination_name}",
                     "message": "Проверка SHA256…",
                 })
                 source_hash = sha256_file(source, path)
