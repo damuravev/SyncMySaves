@@ -1,4 +1,6 @@
 @echo off
+rem Пользовательский launcher Windows: синхронизирует только общий config.yaml,
+rem не запуская синхронизацию сохранений игр.
 setlocal EnableExtensions
 cd /d "%~dp0"
 

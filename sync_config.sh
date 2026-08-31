@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+
+# Пользовательский launcher SteamOS: синхронизирует только общий config.yaml,
+# не запуская синхронизацию сохранений игр.
 set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
