@@ -5,10 +5,27 @@ import shutil
 import tempfile
 import time
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .models import FileInfo
 from .transport import Transport
+
+
+def select_backup_files(files: dict[str, FileInfo], changed_paths: set[str]) -> dict[str, FileInfo]:
+    """Keep the existing save folders affected by an overwrite or deletion.
+
+    A save group is the file's parent folder, including its descendants. Files
+    directly in the game root form a group without pulling in other save folders.
+    New files have no previous version and do not trigger a snapshot.
+    """
+    folders = {PurePosixPath(path).parent for path in changed_paths if path in files}
+    root = PurePosixPath(".")
+    selected = {}
+    for path, info in files.items():
+        parent = PurePosixPath(path).parent
+        if parent in folders or any(folder != root and folder in parent.parents for folder in folders):
+            selected[path] = info
+    return selected
 
 
 class BackupManager:
@@ -29,7 +46,7 @@ class BackupManager:
 
     def backup_game(self, game_id: str,
                     sides: dict[str, tuple[Transport, dict[str, FileInfo]]]) -> Path:
-        """Publish one complete pre-sync snapshot, or leave no partial backup."""
+        """Publish the selected save groups together, or leave no partial backup."""
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         self.root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".pending-", dir=self.root) as temporary:

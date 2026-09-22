@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Any
 
-from .backup import BackupManager
+from .backup import BackupManager, select_backup_files
 from .comparator import build_plan
 from .comparison_cache import ComparisonCache
 from .file_filter import FileSelector
@@ -121,29 +121,34 @@ class SyncEngine:
 
         work = [action for action in plan if action.action != ActionType.NONE]
         if self.backup_before_overwrite and not self.dry_run:
-            change_left = any(a.action == ActionType.COPY_RIGHT_TO_LEFT for a in work) or any(
-                left_has for _, left_has in deletions)
-            change_right = any(a.action == ActionType.COPY_LEFT_TO_RIGHT for a in work) or any(
-                not left_has for _, left_has in deletions)
+            left_changes = {a.relative_path for a in work if a.action == ActionType.COPY_RIGHT_TO_LEFT}
+            right_changes = {a.relative_path for a in work if a.action == ActionType.COPY_LEFT_TO_RIGHT}
+            left_changes.update(path for path, left_has in deletions if left_has)
+            right_changes.update(path for path, left_has in deletions if not left_has)
+            left_backup_files = select_backup_files(left_files, left_changes)
+            right_backup_files = select_backup_files(right_files, right_changes)
             left_backup_name = self._backup_location_name(left_name)
             right_backup_name = self._backup_location_name(right_name)
             if left_backup_name == right_backup_name:
                 left_backup_name += "_left"
                 right_backup_name += "_right"
             sides = {}
-            if change_left and left_files:
-                sides[left_backup_name] = (left, left_files)
-            if change_right and right_files:
-                sides[right_backup_name] = (right, right_files)
+            if left_backup_files:
+                sides[left_backup_name] = (left, left_backup_files)
+            if right_backup_files:
+                sides[right_backup_name] = (right, right_backup_files)
             if sides:
                 self.progress_callback({
                     "phase": "backup", "game": game_name,
                     "direction": f"{left_name} ↔ {right_name}",
-                    "message": "Создание полного снимка файлов игры перед синхронизацией…",
+                    "message": "Резервирование затронутых папок сохранений…",
                 })
+                for side, (_, files) in sides.items():
+                    self.logger.info("[%s] Бэкап %s: %s файлов, %s байт", game_name, side,
+                                     len(files), sum(info.size for info in files.values()))
                 try:
                     backup = self.backup_manager.backup_game(game_id, sides)
-                    self.logger.info("Создана резервная копия игры: %s", backup)
+                    self.logger.info("Создана резервная копия затронутых сохранений: %s", backup)
                 except Exception:
                     stats.failed += 1
                     self.logger.exception("[%s] Не удалось создать полный бэкап; синхронизация игры отменена", game_name)
