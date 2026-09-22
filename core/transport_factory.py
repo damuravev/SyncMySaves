@@ -3,8 +3,22 @@ from __future__ import annotations
 import posixpath
 from pathlib import Path
 
+from .comparison_cache import ComparisonCache
 from .local_transport import LocalTransport
 from .sftp_transport import SftpTransport
+
+
+def create_comparison_cache(config, game, state_directory: Path) -> ComparisonCache:
+    local_path = game.windows_path if config.platform == "windows" else game.steamos_path
+    if config.storage_mode == "local":
+        shared = ["local", str((Path(config.local_sync_root).expanduser() / game.game_id).resolve())]
+    else:
+        sftp = config.section("sftp")
+        shared = ["sftp", str(sftp.get("host", "")), int(sftp.get("port", 22)),
+                  str(sftp.get("username", "")),
+                  posixpath.join(str(config.section("paths")["sftp_sync_root"]), game.game_id)]
+    return ComparisonCache(state_directory, [config.platform, game.game_id,
+                                             str(Path(local_path).expanduser().resolve()), shared])
 
 
 def create_game_transports(config, game, sftp_client=None):

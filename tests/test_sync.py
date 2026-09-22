@@ -1,19 +1,24 @@
 from __future__ import annotations
 
 import os
+import hashlib
+import io
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from core.backup import BackupManager
+from core.comparison_cache import ComparisonCache
 from core.config_sync import sync_common_config
 from core.file_filter import FileSelector
 from core.local_transport import LocalTransport
 from core.sync_engine import SyncEngine
 from core.sftp_transport import SftpTransport
+from core.transport_factory import create_comparison_cache
+from core.verifier import sha256_file
 
 
 class DummyLogger:
@@ -355,6 +360,122 @@ class ContentAndSnapshotTests(unittest.TestCase):
         self.write(self.right_dir, "save.sav", b"new", 2000)
         self.assertEqual(self.sync().copied, 1)
         self.assertFalse(self.backups.exists())
+
+    def test_confirmed_matches_survive_restart_without_reading_either_file(self):
+        self.use_sftp()
+        state = self.root / "state"
+        namespace = ["test", "left", "right"]
+        self.write(self.left_dir, "save.sav", b"same", 1000)
+        self.write(self.right_dir, "save.sav", b"same", 2000)
+        first = self.sync(comparison_cache=ComparisonCache(state, namespace))
+        self.assertEqual((first.copied, first.skipped, first.failed), (0, 1, 0))
+        with patch.object(self.left, "open_read", side_effect=AssertionError("unexpected local read")), \
+                patch.object(self.right, "open_read", side_effect=AssertionError("unexpected SFTP read")):
+            second = self.sync(comparison_cache=ComparisonCache(state, namespace))
+        self.assertEqual((second.copied, second.skipped, second.failed), (0, 1, 0))
+        self.assertFalse(self.backups.exists())
+
+    def test_cache_invalidates_when_either_side_changes(self):
+        self.use_sftp()
+        for side in (self.left_dir, self.right_dir):
+            for content in (b"diff", b"different size"):
+                with self.subTest(side=side.name, content=content):
+                    self.write(self.left_dir, "save.sav", b"same", 1000)
+                    self.write(self.right_dir, "save.sav", b"same", 2000)
+                    state = self.root / "state"
+                    namespace = [side.name, content.decode()]
+                    self.sync(comparison_cache=ComparisonCache(state, namespace))
+                    self.write(side, "save.sav", content, 3000)
+                    stats = self.sync(comparison_cache=ComparisonCache(state, namespace))
+                    self.assertEqual((stats.copied, stats.failed), (1, 0))
+                    self.assertEqual((self.left_dir / "save.sav").read_bytes(), content)
+                    self.assertEqual((self.right_dir / "save.sav").read_bytes(), content)
+
+    def test_metadata_only_match_is_not_recorded_as_confirmed_equality(self):
+        self.write(self.left_dir, "save.sav", b"same", 1000)
+        self.write(self.right_dir, "save.sav", b"same", 1000)
+        cache = ComparisonCache(self.root / "state", ["test"])
+        self.sync(comparison_cache=cache)
+        self.assertEqual(cache.entries, {})
+
+    def test_corrupt_cache_falls_back_to_content_comparison(self):
+        self.write(self.left_dir, "save.sav", b"same", 1000)
+        self.write(self.right_dir, "save.sav", b"same", 2000)
+        for content in ("invalid JSON", "[]", '{"version": 1, "equal": []}'):
+            with self.subTest(content=content):
+                cache = ComparisonCache(self.root / "state", ["test"])
+                cache.path.parent.mkdir(parents=True, exist_ok=True)
+                cache.path.write_text(content, encoding="utf-8")
+                with patch.object(self.right, "open_read", wraps=self.right.open_read) as read:
+                    stats = self.sync(comparison_cache=ComparisonCache(self.root / "state", ["test"]))
+                self.assertEqual((stats.skipped, stats.failed), (1, 0))
+                read.assert_called_once_with("save.sav")
+
+    def test_dry_run_does_not_write_comparison_cache(self):
+        self.engine.dry_run = True
+        self.write(self.left_dir, "save.sav", b"same", 1000)
+        self.write(self.right_dir, "save.sav", b"same", 2000)
+        cache = ComparisonCache(self.root / "state", ["test"])
+        self.assertEqual(self.sync(comparison_cache=cache).skipped, 1)
+        self.assertFalse(cache.path.exists())
+
+    def test_cache_write_failure_does_not_cancel_sync(self):
+        self.write(self.left_dir, "save.sav", b"same", 1000)
+        self.write(self.right_dir, "save.sav", b"same", 2000)
+        cache = ComparisonCache(self.root / "state", ["test"])
+        with patch.object(cache, "save", side_effect=OSError("read-only cache")):
+            stats = self.sync(comparison_cache=cache)
+        self.assertEqual((stats.skipped, stats.failed), (1, 0))
+
+
+class SftpReadTests(unittest.TestCase):
+    def test_hash_reads_complete_content_using_bounded_prefetch(self):
+        content = b"save data" * 200000
+        remote_file = io.BytesIO(content)
+        remote_file.prefetch = Mock()
+        sftp = Mock()
+        sftp.open.return_value = remote_file
+        sftp.stat.return_value = SimpleNamespace(st_size=len(content))
+        transport = SftpTransport(sftp, "/saves")
+        self.assertEqual(sha256_file(transport, "slot.sav"), hashlib.sha256(content).hexdigest())
+        remote_file.prefetch.assert_called_once_with(file_size=len(content), max_concurrent_requests=32)
+        self.assertTrue(remote_file.closed)
+
+    def test_prefetch_setup_failure_closes_remote_handle(self):
+        remote_file = io.BytesIO(b"save")
+        remote_file.prefetch = Mock(side_effect=IOError("prefetch failed"))
+        sftp = Mock()
+        sftp.open.return_value = remote_file
+        sftp.stat.return_value = SimpleNamespace(st_size=4)
+        with self.assertRaises(IOError):
+            sha256_file(SftpTransport(sftp, "/saves"), "slot.sav")
+        self.assertTrue(remote_file.closed)
+
+
+class ComparisonCacheScopeTests(unittest.TestCase):
+    def test_cache_is_scoped_to_both_paths_and_sftp_endpoint(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            settings = {"paths": {"sftp_sync_root": "/saves"},
+                        "sftp": {"host": "server-a", "port": 22, "username": "user"}}
+            config = SimpleNamespace(platform="windows", storage_mode="sftp",
+                                     local_sync_root=str(root / "shared"), section=settings.__getitem__)
+            game = SimpleNamespace(game_id="bg3", windows_path=str(root / "saves"), steamos_path="")
+            original = create_comparison_cache(config, game, root).path
+            for section, key, value in (("sftp", "host", "server-b"), ("sftp", "port", 2222),
+                                         ("sftp", "username", "other"), ("paths", "sftp_sync_root", "/other")):
+                with self.subTest(key=key):
+                    old = settings[section][key]
+                    settings[section][key] = value
+                    self.assertNotEqual(create_comparison_cache(config, game, root).path, original)
+                    settings[section][key] = old
+            game.windows_path = str(root / "other-saves")
+            self.assertNotEqual(create_comparison_cache(config, game, root).path, original)
+            config.storage_mode = "local"
+            local = create_comparison_cache(config, game, root).path
+            self.assertNotEqual(local, original)
+            config.local_sync_root = str(root / "other-shared")
+            self.assertNotEqual(create_comparison_cache(config, game, root).path, local)
 
 
 if __name__ == "__main__":

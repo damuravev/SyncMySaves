@@ -24,6 +24,7 @@ config_sync:
 
 sync:
   mtime_tolerance_seconds: 2
+  cache_comparisons: true  # Не перечитывать подтверждённые совпадения, пока размеры и даты не изменились.
   verify_sha256: true  # Проверка после передачи; перед заменой одинаковый контент всегда пропускается.
   backup_before_overwrite: true  # Общий снимок всех выбранных файлов игры до любых изменений.
   delete_missing_files: false

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import posixpath
 import stat
+from contextlib import contextmanager
 from typing import Any
 
 from .errors import TransportError
@@ -45,8 +46,16 @@ class SftpTransport(Transport):
         except FileNotFoundError:
             return False
 
+    @contextmanager
     def open_read(self, relative_path: str):
-        return self.sftp.open(self._path(relative_path), "rb")
+        path = self._path(relative_path)
+        with self.sftp.open(path, "rb") as file:
+            # Paramiko otherwise waits for each small SFTP READ response in turn.
+            # Bound the pipeline rather than scheduling unlimited server requests.
+            prefetch = getattr(file, "prefetch", None)
+            if callable(prefetch):
+                prefetch(file_size=self.sftp.stat(path).st_size, max_concurrent_requests=32)
+            yield file
 
     def open_write(self, relative_path: str):
         self.make_parent_dirs(relative_path)

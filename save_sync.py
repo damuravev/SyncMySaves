@@ -17,7 +17,7 @@ from core.progress import ProgressWriter
 from core.sftp_client import connect_sftp
 from core.sync_engine import SyncEngine
 from core.state import StateStore
-from core.transport_factory import create_game_transports, create_shared_transport
+from core.transport_factory import create_comparison_cache, create_game_transports, create_shared_transport
 
 
 def parse_args() -> argparse.Namespace:
@@ -169,6 +169,8 @@ def main() -> int:
                         left_name=local_name,
                         right_name="общее хранилище",
                         selector=FileSelector.from_config(game.filters),
+                        comparison_cache=(create_comparison_cache(config, game, state.directory)
+                                          if bool(sync_cfg.get("cache_comparisons", True)) else None),
                     )
                     total_copied += stats.copied
                     total_failed += stats.failed

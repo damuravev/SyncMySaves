@@ -5,6 +5,7 @@ from typing import Callable, Any
 
 from .backup import BackupManager
 from .comparator import build_plan
+from .comparison_cache import ComparisonCache
 from .file_filter import FileSelector
 from .models import ActionType, SyncAction
 from .transport import Transport
@@ -47,7 +48,8 @@ class SyncEngine:
                   previous_paths: set[str] | None = None, delete_missing_files: bool = False,
                   left_name: str = "локальное хранилище",
                   right_name: str = "общее хранилище",
-                  selector: FileSelector | None = None) -> SyncStats:
+                  selector: FileSelector | None = None,
+                  comparison_cache: ComparisonCache | None = None) -> SyncStats:
         selector = selector or FileSelector()
         eligible = lambda p: not p.endswith(self.temp_suffix) and selector.allows(p)
         self.progress_callback({
@@ -59,6 +61,8 @@ class SyncEngine:
         left_files = {p: i for p, i in left.scan().items() if eligible(p)}
         right_files = {p: i for p, i in right.scan().items() if eligible(p)}
         stats = SyncStats(final_paths=set(left_files) | set(right_files))
+        if comparison_cache is not None:
+            comparison_cache.prune(left_files, right_files)
 
         # Plan deletions without changing either side: snapshots must precede ALL writes.
         deletions = []
@@ -84,12 +88,23 @@ class SyncEngine:
                 if (action.action == ActionType.NONE or action.source is None
                         or action.destination is None or action.source.size != action.destination.size):
                     continue
+                path = action.relative_path
+                cached = comparison_cache is not None and comparison_cache.matches(
+                    path, left_files[path], right_files[path])
+                if cached:
+                    plan[index] = SyncAction(ActionType.NONE, path, "совпадение подтверждено кэшем",
+                                             action.source, action.destination)
+                    self.logger.info("[%s] %s — совпадение подтверждено кэшем, пропуск", game_name, path)
+                    continue
                 self.progress_callback({
                     "phase": "compare", "game": game_name, "path": action.relative_path,
                     "direction": f"{left_name} ↔ {right_name}",
                     "message": "Сравнение содержимого SHA256…",
                 })
+                self.logger.info("[%s] %s — сравнение содержимого (%s байт)", game_name, path, action.source.size)
                 if sha256_file(left, action.relative_path) == sha256_file(right, action.relative_path):
+                    if comparison_cache is not None:
+                        comparison_cache.remember(path, left_files[path], right_files[path])
                     plan[index] = SyncAction(ActionType.NONE, action.relative_path,
                                              "содержимое совпадает", action.source, action.destination)
                     self.logger.info("[%s] %s — содержимое совпадает, пропуск", game_name, action.relative_path)
@@ -97,6 +112,12 @@ class SyncEngine:
             stats.failed += 1
             self.logger.exception("[%s] Не удалось сравнить содержимое; синхронизация игры отменена", game_name)
             return stats
+        finally:
+            if comparison_cache is not None and not self.dry_run:
+                try:
+                    comparison_cache.save()
+                except OSError:
+                    self.logger.warning("[%s] Не удалось сохранить кэш сравнений; следующий запуск повторит чтение", game_name)
 
         work = [action for action in plan if action.action != ActionType.NONE]
         if self.backup_before_overwrite and not self.dry_run:
