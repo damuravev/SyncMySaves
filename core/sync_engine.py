@@ -38,6 +38,7 @@ class SyncEngine:
         names = {
             "Windows": "windows",
             "SteamOS": "steamos",
+            "локальное хранилище": "local",
             "общее хранилище": "storage",
         }
         return names.get(storage_name, "storage")
@@ -57,46 +58,100 @@ class SyncEngine:
         })
         left_files = {p: i for p, i in left.scan().items() if eligible(p)}
         right_files = {p: i for p, i in right.scan().items() if eligible(p)}
-        stats = SyncStats()
+        stats = SyncStats(final_paths=set(left_files) | set(right_files))
 
+        # Plan deletions without changing either side: snapshots must precede ALL writes.
+        deletions = []
+        deleted_paths = set()
         if delete_missing_files and previous_paths:
-            for path in sorted(previous_paths):
+            for path in sorted(p for p in previous_paths if eligible(p)):
                 left_has = path in left_files
                 right_has = path in right_files
                 if left_has == right_has:
                     continue
-                existing = left if left_has else right
-                existing_name = left_name if left_has else right_name
-                missing_name = right_name if left_has else left_name
-                backup_location = self._backup_location_name(existing_name)
-                self.logger.warning(
-                    "[%s] Файл удалён в %s. Удаление копии из %s: %s",
-                    game_name, missing_name, existing_name, path,
-                )
-                self.progress_callback({
-                    "phase": "delete", "game": game_name, "path": path,
-                    "source_name": existing_name, "destination_name": missing_name,
-                    "direction": f"Удаление из {existing_name}",
-                    "message": f"Файл был удалён в {missing_name}; удаляется оставшаяся копия…",
-                })
-                if not self.dry_run:
-                    try:
-                        if self.backup_before_overwrite:
-                            backup = self.backup_manager.backup_file(
-                                existing, path, game_id, backup_location + "_deleted"
-                            )
-                            self.logger.info("Создана резервная копия: %s", backup)
-                        existing.remove(path)
-                    except Exception:
-                        stats.failed += 1
-                        self.logger.exception("[%s] Не удалось удалить %s", game_name, path)
-                        continue
-                stats.deleted += 1
-            left_files = {p: i for p, i in left.scan().items() if eligible(p)}
-            right_files = {p: i for p, i in right.scan().items() if eligible(p)}
+                deletions.append((path, left_has))
+                deleted_paths.add(path)
 
-        plan = build_plan(left_files, right_files, self.tolerance)
+        plan = build_plan(
+            {p: i for p, i in left_files.items() if p not in deleted_paths},
+            {p: i for p, i in right_files.items() if p not in deleted_paths},
+            self.tolerance,
+        )
+        # Timestamps can change during migration. Compare content before any overwrite,
+        # independently of the optional verification of newly transferred files.
+        try:
+            for index, action in enumerate(plan):
+                if (action.action == ActionType.NONE or action.source is None
+                        or action.destination is None or action.source.size != action.destination.size):
+                    continue
+                self.progress_callback({
+                    "phase": "compare", "game": game_name, "path": action.relative_path,
+                    "direction": f"{left_name} ↔ {right_name}",
+                    "message": "Сравнение содержимого SHA256…",
+                })
+                if sha256_file(left, action.relative_path) == sha256_file(right, action.relative_path):
+                    plan[index] = SyncAction(ActionType.NONE, action.relative_path,
+                                             "содержимое совпадает", action.source, action.destination)
+                    self.logger.info("[%s] %s — содержимое совпадает, пропуск", game_name, action.relative_path)
+        except Exception:
+            stats.failed += 1
+            self.logger.exception("[%s] Не удалось сравнить содержимое; синхронизация игры отменена", game_name)
+            return stats
+
         work = [action for action in plan if action.action != ActionType.NONE]
+        if self.backup_before_overwrite and not self.dry_run:
+            change_left = any(a.action == ActionType.COPY_RIGHT_TO_LEFT for a in work) or any(
+                left_has for _, left_has in deletions)
+            change_right = any(a.action == ActionType.COPY_LEFT_TO_RIGHT for a in work) or any(
+                not left_has for _, left_has in deletions)
+            left_backup_name = self._backup_location_name(left_name)
+            right_backup_name = self._backup_location_name(right_name)
+            if left_backup_name == right_backup_name:
+                left_backup_name += "_left"
+                right_backup_name += "_right"
+            sides = {}
+            if change_left and left_files:
+                sides[left_backup_name] = (left, left_files)
+            if change_right and right_files:
+                sides[right_backup_name] = (right, right_files)
+            if sides:
+                self.progress_callback({
+                    "phase": "backup", "game": game_name,
+                    "direction": f"{left_name} ↔ {right_name}",
+                    "message": "Создание полного снимка файлов игры перед синхронизацией…",
+                })
+                try:
+                    backup = self.backup_manager.backup_game(game_id, sides)
+                    self.logger.info("Создана резервная копия игры: %s", backup)
+                except Exception:
+                    stats.failed += 1
+                    self.logger.exception("[%s] Не удалось создать полный бэкап; синхронизация игры отменена", game_name)
+                    return stats
+
+        for path, left_has in deletions:
+            existing = left if left_has else right
+            existing_name = left_name if left_has else right_name
+            missing_name = right_name if left_has else left_name
+            self.logger.warning(
+                "[%s] Файл удалён в %s. Удаление копии из %s: %s",
+                game_name, missing_name, existing_name, path,
+            )
+            self.progress_callback({
+                "phase": "delete", "game": game_name, "path": path,
+                "source_name": existing_name, "destination_name": missing_name,
+                "direction": f"Удаление из {existing_name}",
+                "message": ("Dry run: файл был бы удалён" if self.dry_run else
+                            f"Файл был удалён в {missing_name}; удаляется оставшаяся копия…"),
+            })
+            if not self.dry_run:
+                try:
+                    existing.remove(path)
+                except Exception:
+                    stats.failed += 1
+                    self.logger.exception("[%s] Не удалось удалить %s", game_name, path)
+                    continue
+            stats.deleted += 1
+
         total_bytes = sum(action.source.size for action in work if action.source is not None)
         done = 0
         self.progress_callback({
@@ -138,13 +193,12 @@ class SyncEngine:
                 continue
 
             try:
-                destination_backup_name = self._backup_location_name(destination_name)
                 if action.action == ActionType.COPY_LEFT_TO_RIGHT:
-                    self._copy(left, right, action, game_id, destination_backup_name, game_name,
+                    self._copy(left, right, action, game_name,
                                done, len(work), game_bytes_done, total_bytes,
                                source_name, destination_name)
                 else:
-                    self._copy(right, left, action, game_id, destination_backup_name, game_name,
+                    self._copy(right, left, action, game_name,
                                done, len(work), game_bytes_done, total_bytes,
                                source_name, destination_name)
                 stats.copied += 1
@@ -167,19 +221,13 @@ class SyncEngine:
         return stats
 
     def _copy(self, source: Transport, destination: Transport, action: SyncAction,
-              game_id: str, destination_backup_name: str, game_name: str,
+              game_name: str,
               files_done: int, files_total: int, game_bytes_done: int, game_bytes_total: int,
               source_name: str, destination_name: str) -> None:
         path = action.relative_path
         temp_path = path + self.temp_suffix
         destination.make_parent_dirs(path)
         destination.remove(temp_path)
-
-        if destination.exists(path) and self.backup_before_overwrite:
-            backup = self.backup_manager.backup_file(
-                destination, path, game_id, destination_backup_name
-            )
-            self.logger.info("Создана резервная копия: %s", backup)
 
         try:
             file_done = 0

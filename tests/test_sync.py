@@ -6,6 +6,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from core.backup import BackupManager
 from core.config_sync import sync_common_config
@@ -202,6 +203,158 @@ class SyncTests(unittest.TestCase):
                 "version: from-windows\n",
             )
             self.assertFalse((server / "saves" / ".savesync" / "config.yaml.savesync.tmp").exists())
+
+
+class ContentAndSnapshotTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.left_dir = self.root / "left"
+        self.right_dir = self.root / "right"
+        self.left_dir.mkdir()
+        self.right_dir.mkdir()
+        self.left = LocalTransport(self.left_dir)
+        self.right = LocalTransport(self.right_dir)
+        self.backups = self.root / "backups"
+        self.engine = SyncEngine(DummyLogger(), False, 1, False, True, ".tmp",
+                                 BackupManager(self.backups, 7))
+
+    @staticmethod
+    def write(root, path, content, mtime=1000):
+        target = root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+        os.utime(target, (mtime, mtime))
+
+    @staticmethod
+    def contents(root):
+        return {p.relative_to(root).as_posix(): p.read_bytes()
+                for p in root.rglob("*") if p.is_file()}
+
+    def sync(self, **kwargs):
+        return self.engine.sync_game("bg3", "BG3", self.left, self.right,
+                                     left_name="Windows", right_name="общее хранилище", **kwargs)
+
+    def use_sftp(self):
+        self.right = SftpTransport(FilesystemSftpClient(self.root), "/right")
+
+    def test_identical_files_with_different_dates_are_never_replaced(self):
+        for sftp in (False, True):
+            if sftp:
+                self.use_sftp()
+            for verify in (False, True):
+                for dry_run in (False, True):
+                    with self.subTest(sftp=sftp, verify=verify, dry_run=dry_run):
+                        self.engine.verify_sha256 = verify
+                        self.engine.dry_run = dry_run
+                        for path, left_time, right_time in (("a.sav", 1000, 2000), ("b.sav", 2000, 1000)):
+                            self.write(self.left_dir, path, b"same content", left_time)
+                            self.write(self.right_dir, path, b"same content", right_time)
+                        for _ in range(2):
+                            stats = self.sync()
+                            self.assertEqual((stats.copied, stats.skipped, stats.failed), (0, 2, 0))
+                        self.assertFalse(self.backups.exists())
+                        self.assertEqual((self.left_dir / "a.sav").stat().st_mtime, 1000)
+                        self.assertEqual((self.right_dir / "a.sav").stat().st_mtime, 2000)
+
+    def test_snapshot_captures_both_sides_before_additions_overwrites_and_deletions(self):
+        self.use_sftp()
+        folder = "Иван/Пустошь - 4ч 01м"
+        for root in (self.left_dir, self.right_dir):
+            self.write(root, f"{folder}/save.lsv", b"old save")
+            self.write(root, f"{folder}/save.WebP", b"unchanged image")
+            self.write(root, "other-slot/save.lsv", b"unchanged other slot")
+            self.write(root, "ignored.tmp", b"temporary")
+            self.write(root, "excluded.txt", b"excluded")
+        self.write(self.right_dir, f"{folder}/save.lsv", b"new save", 2000)
+        self.write(self.left_dir, "a-new.sav", b"local only")
+        self.write(self.right_dir, "a-remote.sav", b"remote only")
+        self.write(self.right_dir, "deleted.sav", b"to delete")
+        originals = {"windows": self.contents(self.left_dir), "storage": self.contents(self.right_dir)}
+        selector = FileSelector.from_config({"exclude": {"files": ["excluded.txt"]}})
+
+        stats = self.sync(previous_paths={"deleted.sav"}, delete_missing_files=True, selector=selector)
+
+        self.assertEqual((stats.copied, stats.deleted, stats.failed), (3, 1, 0))
+        snapshots = list(self.backups.iterdir())
+        self.assertEqual(len(snapshots), 1)
+        for side, original in originals.items():
+            expected = {p: content for p, content in original.items() if p not in ("ignored.tmp", "excluded.txt")}
+            self.assertEqual(self.contents(snapshots[0] / "bg3" / side), expected)
+        self.assertEqual((snapshots[0] / "bg3/windows" / folder / "save.lsv").stat().st_mtime, 1000)
+        self.assertEqual((self.left_dir / folder / "save.lsv").read_bytes(), b"new save")
+        self.assertFalse((self.right_dir / "deleted.sav").exists())
+        again = self.sync(previous_paths=stats.final_paths, delete_missing_files=True, selector=selector)
+        self.assertEqual((again.copied, again.deleted, again.failed), (0, 0, 0))
+        self.assertEqual(len(list(self.backups.iterdir())), 1)
+
+    def test_changing_one_file_backs_up_unchanged_companions(self):
+        for root in (self.left_dir, self.right_dir):
+            self.write(root, "slot/save.lsv", b"old")
+            self.write(root, "slot/save.WebP", b"image")
+        self.write(self.left_dir, "slot/save.lsv", b"new", 2000)
+        self.assertEqual(self.sync().copied, 1)
+        first = next(self.backups.iterdir())
+        self.assertEqual(self.contents(first / "bg3/storage"), {"slot/save.lsv": b"old", "slot/save.WebP": b"image"})
+        self.write(self.left_dir, "slot/save.lsv", b"newer", 3000)
+        self.assertEqual(self.sync().copied, 1)
+        snapshots = list(self.backups.iterdir())
+        self.assertEqual(len(snapshots), 2)
+        second = next(path for path in snapshots if path != first)
+        self.assertEqual(self.contents(second / "bg3/storage"), {"slot/save.lsv": b"new", "slot/save.WebP": b"image"})
+        self.assertEqual((first / "bg3/storage/slot/save.lsv").read_bytes(), b"old")
+
+    def test_backup_failure_cancels_all_changes_and_removes_partial_snapshot(self):
+        for root in (self.left_dir, self.right_dir):
+            self.write(root, "a.sav", b"old")
+            self.write(root, "z-companion.sav", b"unchanged")
+        self.write(self.left_dir, "a.sav", b"new content", 2000)
+        self.write(self.right_dir, "deleted.sav", b"to delete")
+        before_left, before_right = self.contents(self.left_dir), self.contents(self.right_dir)
+        original_read = self.right.open_read
+
+        def failing_read(path):
+            if path == "z-companion.sav":
+                raise IOError("backup read failed")
+            return original_read(path)
+
+        with patch.object(self.right, "open_read", side_effect=failing_read):
+            stats = self.sync(previous_paths={"deleted.sav"}, delete_missing_files=True)
+        self.assertEqual((stats.copied, stats.deleted, stats.failed), (0, 0, 1))
+        self.assertEqual(self.contents(self.left_dir), before_left)
+        self.assertEqual(self.contents(self.right_dir), before_right)
+        self.assertEqual(list(self.backups.iterdir()), [])
+
+    def test_comparison_failure_cancels_deletion_and_copy(self):
+        self.write(self.left_dir, "save.sav", b"old")
+        self.write(self.right_dir, "save.sav", b"new", 2000)
+        self.write(self.left_dir, "deleted.sav", b"keep on failure")
+        with patch.object(self.right, "open_read", side_effect=IOError("read failed")):
+            stats = self.sync(previous_paths={"deleted.sav"}, delete_missing_files=True)
+        self.assertEqual((stats.copied, stats.deleted, stats.failed), (0, 0, 1))
+        self.assertEqual((self.left_dir / "save.sav").read_bytes(), b"old")
+        self.assertTrue((self.left_dir / "deleted.sav").exists())
+        self.assertFalse(self.backups.exists())
+
+    def test_dry_run_does_not_back_up_or_recopy_planned_deletions(self):
+        self.engine.dry_run = True
+        self.write(self.left_dir, "save.sav", b"old")
+        self.write(self.right_dir, "save.sav", b"new", 2000)
+        self.write(self.right_dir, "deleted.sav", b"delete")
+        stats = self.sync(previous_paths={"deleted.sav"}, delete_missing_files=True)
+        self.assertEqual((stats.copied, stats.deleted, stats.failed), (1, 1, 0))
+        self.assertFalse(self.backups.exists())
+        self.assertEqual((self.left_dir / "save.sav").read_bytes(), b"old")
+        self.assertTrue((self.right_dir / "deleted.sav").exists())
+        self.assertFalse((self.left_dir / "deleted.sav").exists())
+
+    def test_backup_can_still_be_disabled(self):
+        self.engine.backup_before_overwrite = False
+        self.write(self.left_dir, "save.sav", b"old")
+        self.write(self.right_dir, "save.sav", b"new", 2000)
+        self.assertEqual(self.sync().copied, 1)
+        self.assertFalse(self.backups.exists())
 
 
 if __name__ == "__main__":
