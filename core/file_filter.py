@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import fnmatch
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
@@ -10,9 +11,9 @@ def _strings(value: Any) -> tuple[str, ...]:
     if value is None:
         return ()
     if isinstance(value, str):
-        return (value,)
+        return (unicodedata.normalize("NFC", value),)
     if isinstance(value, (list, tuple)):
-        return tuple(str(item) for item in value)
+        return tuple(unicodedata.normalize("NFC", str(item)) for item in value)
     raise ValueError("Фильтр файлов должен быть строкой или списком строк.")
 
 
@@ -46,7 +47,7 @@ class FileSelector:
         return path in files or any(fnmatch.fnmatchcase(path, pattern) for pattern in globs) or any(r.search(path) for r in regexes)
 
     def allows(self, path: str) -> bool:
-        path = path.replace("\\", "/")
+        path = unicodedata.normalize("NFC", path.replace("\\", "/"))
         has_include = bool(self.include_files or self.include_glob or self.include_regex)
         if has_include and not self._matches(path, self.include_files, self.include_glob, self.include_regex):
             return False

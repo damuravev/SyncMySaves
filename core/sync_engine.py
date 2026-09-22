@@ -8,6 +8,7 @@ from .comparator import build_plan
 from .comparison_cache import ComparisonCache
 from .file_filter import FileSelector
 from .models import ActionType, SyncAction
+from .normalized_transport import NormalizedTransport, normalize_path
 from .transport import Transport
 from .verifier import sha256_file
 
@@ -52,14 +53,21 @@ class SyncEngine:
                   comparison_cache: ComparisonCache | None = None) -> SyncStats:
         selector = selector or FileSelector()
         eligible = lambda p: not p.endswith(self.temp_suffix) and selector.allows(p)
+        left = NormalizedTransport(left, self.temp_suffix, left_name, comparison_cache, eligible)
+        right = NormalizedTransport(right, self.temp_suffix, right_name, comparison_cache, eligible)
+        previous_paths = {normalize_path(path) for path in previous_paths} if previous_paths else set()
         self.progress_callback({
             "phase": "scan", "game": game_name,
             "source_name": left_name, "destination_name": right_name,
             "direction": f"{left_name} ↔ {right_name}",
             "message": "Сканирование и сравнение файлов…",
         })
-        left_files = {p: i for p, i in left.scan().items() if eligible(p)}
-        right_files = {p: i for p, i in right.scan().items() if eligible(p)}
+        try:
+            left_files = {p: i for p, i in left.scan().items() if eligible(p)}
+            right_files = {p: i for p, i in right.scan().items() if eligible(p)}
+        except Exception:
+            self.logger.exception("[%s] Не удалось сопоставить файлы; синхронизация игры отменена", game_name)
+            return SyncStats(failed=1)
         stats = SyncStats(final_paths=set(left_files) | set(right_files))
         if comparison_cache is not None:
             comparison_cache.prune(left_files, right_files)
@@ -246,7 +254,7 @@ class SyncEngine:
             stats.final_paths = set(left_files) | set(right_files)
         return stats
 
-    def _copy(self, source: Transport, destination: Transport, action: SyncAction,
+    def _copy(self, source: NormalizedTransport, destination: NormalizedTransport, action: SyncAction,
               game_name: str,
               files_done: int, files_total: int, game_bytes_done: int, game_bytes_total: int,
               source_name: str, destination_name: str) -> None:
@@ -284,9 +292,7 @@ class SyncEngine:
                     "message": "Проверка SHA256…",
                 })
                 source_hash = sha256_file(source, path)
-                temp_hash = sha256_file(destination, temp_path)
-                if source_hash != temp_hash:
-                    raise IOError("SHA256 временного файла не совпадает с источником")
+                destination.verify_hash(temp_path, source_hash)
             destination.replace(temp_path, path)
             if action.source is not None:
                 destination.set_mtime(path, action.source.mtime)
