@@ -4,6 +4,7 @@ config.yaml.bak
 backups/
 logs/
 state/
+config.yaml.savesync.bak
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
