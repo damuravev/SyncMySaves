@@ -11,6 +11,7 @@ from core.config_sync import sync_common_config
 from core.errors import SaveSyncError, TransportError
 from core.file_filter import FileSelector
 from core.lock import SingleInstanceLock
+from core.layout import prepare_layout
 from core.logger import setup_logging
 from core.notifications import NotificationManager
 from core.progress import ProgressWriter
@@ -22,7 +23,7 @@ from core.transport_factory import create_comparison_cache, create_game_transpor
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Синхронизация сохранений Windows ↔ SteamOS")
-    parser.add_argument("--config", default="config.yaml", help="Путь к YAML-конфигу")
+    parser.add_argument("--config", default=None, help="Путь к YAML-конфигу (по умолчанию config/config.yaml)")
     parser.add_argument("--device-config", default=None, help="Путь к локальному конфигу устройства (по умолчанию device.yaml рядом)")
     parser.add_argument("--dry-run", action="store_true", help="Только показать план без изменений")
     parser.add_argument("--config-sync-only", action="store_true", help="Синхронизировать только общий config.yaml и завершиться")
@@ -58,7 +59,7 @@ def describe_config_sync(direction: str, dry_run: bool) -> str:
 def main() -> int:
     args = parse_args()
     try:
-        config = load_config(args.config, args.device_config)
+        config = load_config(args.config or prepare_layout(), args.device_config)
     except Exception as exc:
         message = f"Ошибка загрузки конфига: {exc}"
         print(message, file=sys.stderr)

@@ -1,3 +1,11 @@
+# SaveSync: памятка по фильтрам
+# include пустой — разрешены все файлы; exclude пустой — нет исключений.
+# Правила include объединяются по ИЛИ; затем применяются исключения exclude.
+# files: точные пути относительно папки игры, например ['SaveGames/slot1.sav'].
+# glob: маски, например ['*.sav', '**/*.sav']; для исключений — ['**/*.tmp'].
+# regex: регулярные выражения, например ['(^|/)backup-[0-9]+\.sav$'].
+# Фильтры действуют и на бэкапы: включайте все сопутствующие файлы сохранения.
+
 runtime:
   dry_run: false
   lock_file: .savesync.lock
@@ -53,19 +61,27 @@ games:
     enabled: true
     windows: 'C:\\Users\\User\\AppData\\Local\\Larian Studios\\Baldur''s Gate 3\\PlayerProfiles'
     steamos: '/home/deck/.local/share/Steam/steamapps/compatdata/1086940/pfx/drive_c/users/steamuser/AppData/Local/Larian Studios/Baldur''s Gate 3/PlayerProfiles'
-    # Все условия include объединяются по правилу «ИЛИ», затем применяются exclude.
     filters:
       include:
         glob: ['**/*.lsv', '*.lsv']
-        # files: ['Savegames/Profile/save.lsv']
-        # regex: ['(^|/)Savegames/.*\\.lsv$']
+        files: []
+        regex: []
       exclude:
         glob: ['**/*.tmp', '**/Cache/**']
-        # files: ['unwanted.sav']
-        # regex: ['(^|/)backup-[0-9]+\\.sav$']
+        files: []
+        regex: []
 
   cp2077:
     name: "Cyberpunk 2077"
     enabled: false
     windows: 'C:\\Users\\User\\Saved Games\\CD Projekt Red\\Cyberpunk 2077'
     steamos: '/home/deck/.local/share/Steam/steamapps/compatdata/1091500/pfx/drive_c/users/steamuser/Saved Games/CD Projekt Red/Cyberpunk 2077'
+    filters:
+      include:
+        files: []
+        glob: []
+        regex: []
+      exclude:
+        files: []
+        glob: []
+        regex: []

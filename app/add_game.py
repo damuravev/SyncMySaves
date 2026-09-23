@@ -4,7 +4,13 @@ import argparse
 import sys
 from pathlib import Path
 
-import yaml
+try:
+    from ruamel.yaml.error import YAMLError
+except ModuleNotFoundError:
+    raise SystemExit("Нужна новая зависимость для сохранения комментариев. Запустите install.bat или install.sh в основной папке.")
+
+from core.yaml_edit import read_yaml, save_config
+from core.layout import prepare_layout
 
 from core.game_id import make_game_id
 
@@ -20,20 +26,13 @@ def unique_id(base: str, games: dict) -> str:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Добавить игру в config.yaml")
-    parser.add_argument("--config", default="config.yaml")
+    parser.add_argument("--config", default=None)
     parser.add_argument("--device-config", default=None)
     parser.add_argument("--game-id", help="Дополнить существующую игру по ID")
     parser.add_argument("--name")
     parser.add_argument("--windows")
     parser.add_argument("--steamos")
     return parser.parse_args()
-
-
-def read_yaml(path: Path) -> dict:
-    if not path.is_file():
-        return {}
-    value = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return value if isinstance(value, dict) else {}
 
 
 def detect_platform(data: dict, config_path: Path, device_argument: str | None) -> str | None:
@@ -81,43 +80,6 @@ def choose_existing(candidates: list[tuple[str, dict]], platform: str | None) ->
         return ""
 
 
-def save_config(config_path: Path, data: dict) -> None:
-    temporary = config_path.with_suffix(config_path.suffix + ".tmp")
-    dumped = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
-    temporary.write_text(add_filter_hints(dumped), encoding="utf-8")
-    temporary.replace(config_path)
-
-
-def add_filter_hints(yaml_text: str) -> str:
-    """Добавляет комментарии к filter-шаблонам после safe_dump."""
-    output: list[str] = []
-    filters_indent: int | None = None
-    group: str | None = None
-    for line in yaml_text.splitlines():
-        stripped = line.lstrip()
-        indent = len(line) - len(stripped)
-        if filters_indent is not None and stripped and indent <= filters_indent:
-            filters_indent = None
-            group = None
-        if stripped == "filters:":
-            filters_indent = indent
-            output.append(line)
-            output.append(" " * (indent + 2) + "# include пустой — синхронизируются все файлы; exclude пустой — ничего не исключается.")
-            continue
-        if filters_indent is not None and stripped in {"include:", "exclude:"}:
-            group = stripped[:-1]
-            output.append(line)
-            continue
-        if filters_indent is not None and group and stripped.startswith("files:"):
-            output.append(" " * indent + "# Точные относительные пути, например: SaveGames/slot1.sav")
-        elif filters_indent is not None and group and stripped.startswith("glob:"):
-            output.append(" " * indent + "# Маски, например: '*.sav' или '**/*.tmp'")
-        elif filters_indent is not None and group and stripped.startswith("regex:"):
-            output.append(" " * indent + "# Регулярные выражения, например: '(^|/)backup-[0-9]+\\.sav$'")
-        output.append(line)
-    return "\n".join(output) + ("\n" if yaml_text.endswith("\n") else "")
-
-
 def ensure_filter_template(item: dict) -> None:
     filters = item.get("filters")
     if not isinstance(filters, dict):
@@ -134,13 +96,17 @@ def ensure_filter_template(item: dict) -> None:
 
 def main() -> int:
     args = parse_args()
-    config_path = Path(args.config).expanduser().resolve()
+    try:
+        config_path = Path(args.config).expanduser().resolve() if args.config else prepare_layout()
+    except (OSError, RuntimeError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
     if not config_path.is_file():
         print(f"Конфиг не найден: {config_path}", file=sys.stderr)
         return 1
     try:
         data = read_yaml(config_path)
-    except (OSError, yaml.YAMLError) as exc:
+    except (OSError, ValueError, YAMLError) as exc:
         print(f"Не удалось прочитать конфиг: {exc}", file=sys.stderr)
         return 1
     if not isinstance(data, dict):
@@ -153,7 +119,7 @@ def main() -> int:
         return 1
     try:
         platform = detect_platform(data, config_path, args.device_config)
-    except (OSError, yaml.YAMLError) as exc:
+    except (OSError, ValueError, YAMLError) as exc:
         print(f"Не удалось прочитать device.yaml: {exc}", file=sys.stderr)
         return 1
 

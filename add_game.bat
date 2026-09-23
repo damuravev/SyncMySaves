@@ -1,23 +1,12 @@
 @echo off
 setlocal EnableExtensions
-cd /d "%~dp0"
-
-if not exist ".venv\Scripts\python.exe" (
-    echo [ERROR] Virtual environment was not found.
-    echo Run install.bat first.
-    pause
-    exit /b 1
-)
-
-if not exist "config.yaml" (
-    echo [ERROR] config.yaml was not found.
-    echo Run install.bat first.
-    pause
-    exit /b 1
-)
-
-".venv\Scripts\python.exe" add_game.py --config config.yaml %*
-set "EXIT_CODE=%errorlevel%"
-
-if not "%EXIT_CODE%"=="0" pause
-exit /b %EXIT_CODE%
+chcp 65001 >nul
+call "%~dp0app\launchers\runtime.bat"
+if errorlevel 1 goto :fail
+"%SAVESYNC_PYTHON%" app\add_game.py %*
+set "SAVESYNC_EXIT=%errorlevel%"
+pause
+exit /b %SAVESYNC_EXIT%
+:fail
+pause
+exit /b 1

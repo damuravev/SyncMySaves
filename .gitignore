@@ -5,6 +5,10 @@ backups/
 logs/
 state/
 config.yaml.savesync.bak
+config/
+data/
+history/
+*.yaml.tmp
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

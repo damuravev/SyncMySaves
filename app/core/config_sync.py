@@ -6,6 +6,7 @@ from pathlib import Path
 from .local_transport import LocalTransport
 from .transport import Transport
 from .verifier import sha256_file
+from .config_history import archive_config
 
 
 def sync_common_config(config_path: Path, shared: Transport, remote_name: str,
@@ -38,6 +39,7 @@ def sync_common_config(config_path: Path, shared: Transport, remote_name: str,
     if dry_run:
         return direction
     if direction == "download":
+        archive_config(config_path)
         shutil.copy2(config_path, config_path.with_suffix(config_path.suffix + ".savesync.bak"))
     temporary = destination_name + ".savesync.tmp"
     destination.remove(temporary)

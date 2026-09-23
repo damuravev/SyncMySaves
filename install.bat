@@ -1,12 +1,14 @@
 @echo off
 setlocal EnableExtensions
+chcp 65001 >nul
+set "PYTHONUTF8=1"
 cd /d "%~dp0"
 
 echo [SaveSync] Installing for Windows...
 
 where py >nul 2>&1
 if %errorlevel%==0 (
-    set "PYTHON=py"
+    set "SAVESYNC_INSTALL_PYTHON=py"
 ) else (
     where python >nul 2>&1
     if errorlevel 1 (
@@ -15,41 +17,34 @@ if %errorlevel%==0 (
         pause
         exit /b 1
     )
-    set "PYTHON=python"
+    set "SAVESYNC_INSTALL_PYTHON=python"
 )
 
-if not exist ".venv\Scripts\python.exe" (
-    echo [SaveSync] Creating .venv...
-    %PYTHON% -m venv .venv
+if not exist "app\.venv\Scripts\python.exe" (
+    echo [SaveSync] Creating app\.venv...
+    %SAVESYNC_INSTALL_PYTHON% -m venv app\.venv
     if errorlevel 1 goto :fail
 ) else (
-    echo [SaveSync] Existing .venv found.
+    echo [SaveSync] Existing app\.venv found.
 )
 
 echo [SaveSync] Updating pip...
-".venv\Scripts\python.exe" -m pip install --upgrade pip
+"app\.venv\Scripts\python.exe" -m pip install --upgrade pip
 if errorlevel 1 goto :fail
 
-".venv\Scripts\python.exe" -m pip show pygame >nul 2>&1
+"app\.venv\Scripts\python.exe" -m pip show pygame >nul 2>&1
 if not errorlevel 1 (
     echo [SaveSync] Replacing legacy pygame with pygame-ce...
-    ".venv\Scripts\python.exe" -m pip uninstall -y pygame
+    "app\.venv\Scripts\python.exe" -m pip uninstall -y pygame
     if errorlevel 1 goto :fail
 )
 
 echo [SaveSync] Installing dependencies...
-".venv\Scripts\python.exe" -m pip install -r requirements.txt
+"app\.venv\Scripts\python.exe" -m pip install -r app\requirements.txt
 if errorlevel 1 goto :fail
 
-if not exist "config.yaml" (
-    copy /Y "config.example.yaml" "config.yaml" >nul
-    echo [SaveSync] Created config.yaml from config.example.yaml.
-    echo [SaveSync] Edit config.yaml before the first run.
-)
-if not exist "device.yaml" (
-    copy /Y "device.windows.example.yaml" "device.yaml" >nul
-    echo [SaveSync] Created local device.yaml for Windows.
-)
+"app\.venv\Scripts\python.exe" app\setup_layout.py --platform windows
+if errorlevel 1 goto :fail
 
 echo.
 echo [SaveSync] Installation completed successfully.

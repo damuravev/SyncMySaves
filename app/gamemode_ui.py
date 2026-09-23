@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import pygame
+from core.layout import ROOT
 
 
 BASE_WIDTH, BASE_HEIGHT = 960, 600
@@ -136,15 +137,14 @@ def main() -> int:
     command = [
         sys.executable,
         str(Path(__file__).with_name("save_sync.py")),
-        "--config",
-        "config.yaml",
         "--result-file",
         str(result_file),
         "--progress-file",
         str(progress_file),
         "--ui-mode",
     ]
-    process = subprocess.Popen(command, cwd=Path(__file__).parent)
+    command.extend(sys.argv[1:])
+    process = subprocess.Popen(command, cwd=ROOT)
     started = time.monotonic()
     result: dict | None = None
     result_shown_at: float | None = None

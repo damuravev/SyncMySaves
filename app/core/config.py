@@ -9,6 +9,7 @@ import yaml
 
 from .errors import ConfigError
 from .file_filter import FileSelector
+from .layout import managed_data_path
 
 
 @dataclass(frozen=True)
@@ -151,5 +152,4 @@ def load_config(path: str | Path, device_path: str | Path | None = None) -> AppC
 
 
 def resolve_from_config(config: AppConfig, value: str) -> Path:
-    path = Path(value).expanduser()
-    return path if path.is_absolute() else (config.config_dir / path).resolve()
+    return managed_data_path(config.config_dir, value)
