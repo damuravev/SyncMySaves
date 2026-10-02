@@ -4,6 +4,7 @@ import os
 import socket
 import tempfile
 import threading
+import time
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
@@ -113,6 +114,33 @@ def sftp_session(root, fail_writes=False, server_class=paramiko.SFTPServer):
 
 
 class SftpWriteTests(unittest.TestCase):
+    def test_scan_progress_updates_before_large_remote_listing_finishes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "nested/empty").mkdir(parents=True)
+            for index in range(60):
+                (root / f"save-{index}.sav").write_bytes(b"save")
+            events = []
+            with sftp_session(root) as sftp:
+                original_list = sftp.listdir_iter
+
+                def slow_list(path, **kwargs):
+                    for index, entry in enumerate(original_list(path, **kwargs)):
+                        if path == "/" and index == 20:
+                            time.sleep(0.26)
+                        yield entry
+
+                with patch.object(sftp, "listdir_iter", side_effect=slow_list):
+                    files = SftpTransport(sftp, "/").scan_with_progress(events.append)
+            self.assertEqual(len(files), 60)
+            self.assertTrue(any(0 < event["scan_files_found"] < 60 and not event["scan_complete"]
+                                for event in events))
+            self.assertTrue(any(event["scan_path"] == "nested/empty" for event in events))
+            final = events[-1]
+            self.assertTrue(final["scan_complete"])
+            self.assertEqual(final["scan_files_found"], 60)
+            self.assertEqual((final["scan_directories_done"], final["scan_directories_found"]), (3, 3))
+
     def test_connection_opens_working_sftp_channel_with_larger_receive_window(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

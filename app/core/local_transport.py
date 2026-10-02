@@ -5,6 +5,7 @@ import stat
 from pathlib import Path
 
 from .models import FileInfo
+from .progress import ScanCallback, ScanProgress
 from .transport import Transport
 
 
@@ -15,22 +16,35 @@ class LocalTransport(Transport):
     def _path(self, relative_path: str) -> Path:
         return self.root / Path(relative_path)
 
-    def scan(self, subdir: str = "") -> dict[str, FileInfo]:
+    def scan_with_progress(self, callback: ScanCallback, subdir: str = "") -> dict[str, FileInfo]:
+        return self.scan(subdir, progress_callback=callback)
+
+    def scan(self, subdir: str = "", progress_callback: ScanCallback | None = None) -> dict[str, FileInfo]:
         base = self._path(subdir)
+        progress = ScanProgress(progress_callback)
         if not base.exists():
+            progress.directory_done()
+            progress.finish()
             return {}
         result: dict[str, FileInfo] = {}
-        def walk(directory: Path, prefix: str = "") -> None:
+        pending = [(base, "")]
+        while pending:
+            directory, prefix = pending.pop()
+            progress.directory_started(prefix)
+            children = []
             with os.scandir(directory) as entries:
                 for entry in entries:
                     rel = f"{prefix}/{entry.name}" if prefix else entry.name
                     if entry.is_dir(follow_symlinks=False):
-                        walk(Path(entry.path), rel)
+                        children.append((Path(entry.path), rel))
+                        progress.directory_found()
                     elif entry.is_file():
                         info = entry.stat()
                         result[rel] = FileInfo(rel, info.st_size, info.st_mtime)
-
-        walk(base)
+                        progress.file_found()
+            progress.directory_done()
+            pending.extend(reversed(children))
+        progress.finish()
         return result
 
     def file_info(self, relative_path: str) -> FileInfo | None:

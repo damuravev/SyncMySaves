@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import posixpath
+import time
 import unicodedata
 from contextlib import ExitStack, contextmanager
 from typing import Callable
@@ -8,6 +9,7 @@ from typing import Callable
 from .comparison_cache import ComparisonCache
 from .errors import TransportError
 from .models import FileInfo
+from .progress import ScanCallback
 from .transport import Transport
 from .verifier import sha256_file
 
@@ -43,10 +45,18 @@ class NormalizedTransport(Transport):
         self.directories: dict[str, str] = {}
         self.checked: dict[str, tuple] = {}
 
-    def scan(self, subdir: str = "") -> dict[str, FileInfo]:
+    def scan(self, subdir: str = "", progress_callback: ScanCallback | None = None) -> dict[str, FileInfo]:
         if subdir:
             raise ValueError("NormalizedTransport поддерживает сканирование только корня игры")
-        raw_files = self.transport.scan()
+        latest = {}
+
+        def report(event):
+            latest.update(event)
+            # Name normalization and duplicate checks still follow the listing.
+            progress_callback({**event, "scan_complete": False})
+
+        raw_files = (self.transport.scan_with_progress(report) if progress_callback is not None
+                     else self.transport.scan())
         groups: dict[str, list[str]] = {}
         directories: dict[str, set[str]] = {}
         for raw in raw_files:
@@ -59,6 +69,7 @@ class NormalizedTransport(Transport):
         self.directories = {path: min(names, key=lambda p: (p != path, p)) for path, names in directories.items()}
         result = {}
         checked = {}
+        last_check_reported = None
         for path, names in self.aliases.items():
             if not self.eligible(path):
                 continue
@@ -68,6 +79,12 @@ class NormalizedTransport(Transport):
                 if self.checked.get(path) != signature:
                     if len({info.size for info in infos}) != 1:
                         self._conflict(names)
+                    now = time.monotonic()
+                    if progress_callback is not None and (last_check_reported is None or now - last_check_reported >= 0.25):
+                        progress_callback({**latest, "scan_path": path, "scan_entry_type": "file",
+                                           "scan_complete": False,
+                                           "message": "Проверка совпадающих имён файлов…"})
+                        last_check_reported = now
                     hashes = [self.cache.alias_hash(self.transport, self.side, name, info)
                               if self.cache is not None else sha256_file(self.transport, name)
                               for name, info in zip(names, infos)]
@@ -77,6 +94,8 @@ class NormalizedTransport(Transport):
             # All aliases have equal content; use the latest date for conflict resolution.
             result[path] = FileInfo(path, infos[0].size, max(info.mtime for info in infos))
         self.checked = checked
+        if progress_callback is not None:
+            progress_callback({**latest, "scan_complete": True})
         return result
 
     def _conflict(self, names: list[str]) -> None:

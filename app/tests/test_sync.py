@@ -140,8 +140,9 @@ class SyncTests(unittest.TestCase):
                                 BackupManager(root / "backups", 7), events.append)
             engine.sync_game("g", "Game", LocalTransport(left_dir), LocalTransport(right_dir))
             self.assertEqual(sum(event.get("bytes_delta", 0) for event in events), 1234)
-            self.assertEqual(events[-1]["files_done"], 1)
-            self.assertEqual(events[-1]["direction"], "локальное хранилище → общее хранилище")
+            last_copy = [event for event in events if event["phase"] == "copy"][-1]
+            self.assertEqual(last_copy["files_done"], 1)
+            self.assertEqual(last_copy["direction"], "локальное хранилище → общее хранилище")
 
     def test_common_config_download_creates_backup(self):
         with tempfile.TemporaryDirectory() as tmp:

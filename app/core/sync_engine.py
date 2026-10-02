@@ -11,6 +11,7 @@ from .comparison_cache import ComparisonCache
 from .file_filter import FileSelector
 from .models import ActionType, SyncAction
 from .normalized_transport import NormalizedTransport, normalize_path
+from .progress import scan_summary
 from .transport import Transport
 from .verifier import sha256_file
 
@@ -47,6 +48,36 @@ class SyncEngine:
         }
         return names.get(storage_name, "storage")
 
+    def _scan(self, transport: NormalizedTransport, game: str, side: str, side_index: int,
+              stage: str = "initial"):
+        started = time.monotonic()
+        last_logged = None
+        last_logged_kind = None
+        message = "Сканирование файлов…" if stage == "initial" else "Проверка итогового списка файлов…"
+
+        def report(event):
+            nonlocal last_logged, last_logged_kind
+            now = time.monotonic()
+            payload = {
+                **event, "phase": "scan", "game": game, "scan_side": side,
+                "scan_side_index": side_index, "scan_stage": stage,
+                "scan_elapsed_seconds": now - started,
+                "direction": f"Сканирование: {side}", "path": event.get("scan_path", ""),
+                "message": event.get("message", message),
+            }
+            self.progress_callback(payload)
+            kind = "Файл" if event.get("scan_entry_type") == "file" else "Папка"
+            if last_logged is None or now - last_logged >= 1 or event.get("scan_complete") or kind != last_logged_kind:
+                path = event.get("scan_path") or "корень игры"
+                self.logger.info("[%s] %s %s (%s/2) · %s · %s: %s%s", game,
+                                 "Сканирование" if stage == "initial" else "Итоговый обход", side, side_index,
+                                 scan_summary(payload), kind, path,
+                                 " · завершено" if event.get("scan_complete") else "")
+                last_logged = now
+                last_logged_kind = kind
+
+        return transport.scan(progress_callback=report)
+
     def sync_game(self, game_id: str, game_name: str, left: Transport, right: Transport,
                   previous_paths: set[str] | None = None, delete_missing_files: bool = False,
                   left_name: str = "локальное хранилище",
@@ -58,16 +89,10 @@ class SyncEngine:
         left = NormalizedTransport(left, self.temp_suffix, left_name, comparison_cache, eligible)
         right = NormalizedTransport(right, self.temp_suffix, right_name, comparison_cache, eligible)
         previous_paths = {normalize_path(path) for path in previous_paths} if previous_paths else set()
-        self.progress_callback({
-            "phase": "scan", "game": game_name,
-            "source_name": left_name, "destination_name": right_name,
-            "direction": f"{left_name} ↔ {right_name}",
-            "message": "Сканирование и сравнение файлов…",
-        })
         scan_started = time.monotonic()
         try:
-            left_files = {p: i for p, i in left.scan().items() if eligible(p)}
-            right_files = {p: i for p, i in right.scan().items() if eligible(p)}
+            left_files = {p: i for p, i in self._scan(left, game_name, left_name, 1).items() if eligible(p)}
+            right_files = {p: i for p, i in self._scan(right, game_name, right_name, 2).items() if eligible(p)}
         except Exception:
             self.logger.exception("[%s] Не удалось сопоставить файлы; синхронизация игры отменена", game_name)
             return SyncStats(failed=1)
@@ -254,7 +279,8 @@ class SyncEngine:
                                     "message": "Файл обработан"})
 
         if not self.dry_run and stats.failed == 0 and (stats.copied or stats.deleted):
-            stats.final_paths = {p for p in set(left.scan()) | set(right.scan()) if eligible(p)}
+            stats.final_paths = {p for p in set(self._scan(left, game_name, left_name, 1, "final")) |
+                                 set(self._scan(right, game_name, right_name, 2, "final")) if eligible(p)}
         else:
             stats.final_paths = set(left_files) | set(right_files)
         return stats

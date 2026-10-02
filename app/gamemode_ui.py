@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pygame
 from core.layout import ROOT
+from core.progress import scan_summary
 
 
 BASE_WIDTH, BASE_HEIGHT = 960, 600
@@ -185,6 +186,12 @@ def main() -> int:
                 f"Передано {byte_progress} · Скорость {format_bytes(speed)}/с"
                 if game_count else "Не закрывайте приложение"
             )
+            if progress.get("phase") == "scan":
+                side = str(progress.get("scan_side", ""))
+                side_index = int(progress.get("scan_side_index", 1))
+                direction_line = f"Сканирование {side_index}/2: {side}"
+                scan_elapsed = max(0, time.time() - float(progress.get("scan_started_at", time.time())))
+                hint = f"Игра {game_index}/{game_count} · {scan_summary(progress, scan_elapsed)}"
         else:
             title = str(result.get("title", "SaveSync"))
             message = str(result.get("message", "Операция завершена."))
@@ -212,7 +219,6 @@ def main() -> int:
             screen.blit(direction_surface, ((width - direction_surface.get_width()) // 2, round(285 * scale)))
 
         if result is None:
-            progress = read_progress(progress_file)
             total_bytes = int(progress.get("game_bytes_total", 0))
             done_bytes = int(progress.get("game_bytes_done", 0))
             total_files = int(progress.get("files_total", 0))
@@ -224,11 +230,23 @@ def main() -> int:
             bar_y, bar_h = round(355 * scale), max(18, round(28 * scale))
             radius = max(6, round(9 * scale))
             pygame.draw.rect(screen, (55, 60, 69), (bar_x, bar_y, bar_w, bar_h), border_radius=radius)
-            pygame.draw.rect(screen, (71, 156, 255), (bar_x, bar_y, int(bar_w * ratio), bar_h), border_radius=radius)
-            current_path = str(progress.get("path", ""))
+            scanning = progress.get("phase") == "scan"
+            if scanning and not progress.get("scan_complete"):
+                segment_w = max(1, int(bar_w * 0.2))
+                position = 1 - abs((time.monotonic() * 0.8) % 2 - 1)
+                segment_x = bar_x + int((bar_w - segment_w) * position)
+                pygame.draw.rect(screen, (71, 156, 255), (segment_x, bar_y, segment_w, bar_h), border_radius=radius)
+            else:
+                if scanning:
+                    ratio = 1.0
+                pygame.draw.rect(screen, (71, 156, 255), (bar_x, bar_y, int(bar_w * ratio), bar_h), border_radius=radius)
+            current_path = str(progress.get("scan_path", "")) if scanning else str(progress.get("path", ""))
+            if scanning and not current_path:
+                current_path = "корень игры"
             if current_path:
                 path_line = current_path if len(current_path) <= 72 else "…" + current_path[-71:]
-                path_surface = small_font.render(f"Файл: {path_line}", True, (190, 195, 205))
+                kind = ("Папка" if scanning and progress.get("scan_entry_type") != "file" else "Файл")
+                path_surface = small_font.render(f"{kind}: {path_line}", True, (190, 195, 205))
                 screen.blit(path_surface, ((width - path_surface.get_width()) // 2, round(405 * scale)))
 
         if operation_line:

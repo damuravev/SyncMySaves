@@ -9,6 +9,7 @@ import paramiko
 
 from .errors import TransportError
 from .models import FileInfo
+from .progress import ScanCallback, ScanProgress
 from .transport import Transport
 
 
@@ -22,28 +23,41 @@ class SftpTransport(Transport):
         clean = relative_path.replace("\\", "/").lstrip("/")
         return posixpath.join(self.root, clean) if clean else self.root
 
-    def scan(self, subdir: str = "") -> dict[str, FileInfo]:
+    def scan_with_progress(self, callback: ScanCallback, subdir: str = "") -> dict[str, FileInfo]:
+        return self.scan(subdir, progress_callback=callback)
+
+    def scan(self, subdir: str = "", progress_callback: ScanCallback | None = None) -> dict[str, FileInfo]:
         base = self._path(subdir)
         result: dict[str, FileInfo] = {}
-
-        def walk(remote_dir: str, prefix: str = "") -> None:
+        progress = ScanProgress(progress_callback)
+        pending = [(base, "")]
+        while pending:
+            remote_dir, prefix = pending.pop()
+            # Publish the directory before waiting for its network response.
+            progress.directory_started(prefix, force=True)
+            children = []
             try:
                 if isinstance(self.sftp, paramiko.SFTPClient):
-                    entries = list(self.sftp.listdir_iter(remote_dir, read_aheads=8))
+                    entries = self.sftp.listdir_iter(remote_dir, read_aheads=8)
                 else:
                     entries = self.sftp.listdir_attr(remote_dir)
+                # Fully drain this listing before opening a child directory:
+                # Paramiko's iterator reads packets from the shared channel.
+                for entry in entries:
+                    child = posixpath.join(remote_dir, entry.filename)
+                    rel = posixpath.join(prefix, entry.filename) if prefix else entry.filename
+                    if stat.S_ISDIR(entry.st_mode):
+                        children.append((child, rel))
+                        progress.directory_found()
+                    elif stat.S_ISREG(entry.st_mode):
+                        result[rel] = FileInfo(rel, int(entry.st_size), float(entry.st_mtime))
+                        progress.file_found()
+                self._directories.add(remote_dir)
             except FileNotFoundError:
-                return
-            self._directories.add(remote_dir)
-            for entry in entries:
-                child = posixpath.join(remote_dir, entry.filename)
-                rel = posixpath.join(prefix, entry.filename) if prefix else entry.filename
-                if stat.S_ISDIR(entry.st_mode):
-                    walk(child, rel)
-                elif stat.S_ISREG(entry.st_mode):
-                    result[rel] = FileInfo(rel, int(entry.st_size), float(entry.st_mtime))
-
-        walk(base)
+                pass
+            progress.directory_done()
+            pending.extend(reversed(children))
+        progress.finish()
         return result
 
     def file_info(self, relative_path: str) -> FileInfo | None:

@@ -5,11 +5,20 @@ from contextlib import AbstractContextManager
 from typing import BinaryIO
 
 from .models import FileInfo
+from .progress import ScanCallback, ScanProgress
 
 
 class Transport(ABC):
     @abstractmethod
     def scan(self, subdir: str = "") -> dict[str, FileInfo]: ...
+
+    def scan_with_progress(self, callback: ScanCallback, subdir: str = "") -> dict[str, FileInfo]:
+        progress = ScanProgress(callback, subdir)
+        result = self.scan(subdir)
+        progress.files = len(result)
+        progress.directory_done()
+        progress.finish()
+        return result
 
     def file_info(self, relative_path: str) -> FileInfo | None:
         return self.scan().get(relative_path)
