@@ -163,6 +163,7 @@ def main() -> int:
                 result_shown_at = time.monotonic()
 
         screen.fill((24, 27, 32))
+        game_counter = ""
         if result is None:
             progress = read_progress(progress_file)
             dots = "." * (int((time.monotonic() - started) * 2) % 4)
@@ -172,6 +173,8 @@ def main() -> int:
             total = int(progress.get("files_total", 0))
             game_index = int(progress.get("game_index", 0))
             game_count = int(progress.get("game_count", 0))
+            if game_index and game_count:
+                game_counter = f"Игра {game_index} из {game_count}"
             speed = float(progress.get("speed_bps", 0))
             operation = str(progress.get("message", "Идёт синхронизация…"))
             direction = str(progress.get("direction", "Подготовка…"))
@@ -182,16 +185,15 @@ def main() -> int:
             operation_line = f"Статус: {operation}"
             byte_progress = f"{format_bytes(done_bytes)} / {format_bytes(total_bytes)}" if total_bytes else "объём определяется"
             hint = (
-                f"Игра {game_index}/{game_count} · Файлы {done}/{total} · "
+                f"Файлы {done}/{total} · "
                 f"Передано {byte_progress} · Скорость {format_bytes(speed)}/с"
                 if game_count else "Не закрывайте приложение"
             )
             if progress.get("phase") == "scan":
                 side = str(progress.get("scan_side", ""))
-                side_index = int(progress.get("scan_side_index", 1))
-                direction_line = f"Сканирование {side_index}/2: {side}"
+                direction_line = f"Сканирование: {side}"
                 scan_elapsed = max(0, time.time() - float(progress.get("scan_started_at", time.time())))
-                hint = f"Игра {game_index}/{game_count} · {scan_summary(progress, scan_elapsed)}"
+                hint = scan_summary(progress, scan_elapsed)
         else:
             title = str(result.get("title", "SaveSync"))
             message = str(result.get("message", "Операция завершена."))
@@ -207,6 +209,10 @@ def main() -> int:
 
         title_surface = title_font.render(title, True, (245, 245, 245))
         screen.blit(title_surface, ((width - title_surface.get_width()) // 2, round(105 * scale)))
+
+        if game_counter:
+            counter_surface = small_font.render(game_counter, True, (170, 175, 185))
+            screen.blit(counter_surface, ((width - counter_surface.get_width()) // 2, round(185 * scale)))
 
         y = round(220 * scale)
         for line in wrap_text(message, body_font, width - round(160 * scale)):
