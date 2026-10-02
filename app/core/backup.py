@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 
 from .models import FileInfo
 from .transport import Transport
+from .retention import DEFAULT_RETENTION_DAYS
 
 
 def select_backup_files(files: dict[str, FileInfo], changed_paths: set[str]) -> dict[str, FileInfo]:
@@ -29,7 +30,7 @@ def select_backup_files(files: dict[str, FileInfo], changed_paths: set[str]) -> 
 
 
 class BackupManager:
-    def __init__(self, root: Path, retention_days: int):
+    def __init__(self, root: Path, retention_days: int = DEFAULT_RETENTION_DAYS):
         self.root = root
         self.retention_days = max(0, retention_days)
 

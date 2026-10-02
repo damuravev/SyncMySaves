@@ -6,12 +6,17 @@ from pathlib import Path
 from .local_transport import LocalTransport
 from .transport import Transport
 from .verifier import sha256_file
-from .config_history import archive_config
+from .config_history import archive_config, archive_legacy_config_backups, cleanup_config_history
+from .retention import DEFAULT_RETENTION_DAYS
 
 
 def sync_common_config(config_path: Path, shared: Transport, remote_name: str,
-                       tolerance: float, dry_run: bool, logger) -> str:
+                       tolerance: float, dry_run: bool, logger,
+                       retention_days: int = DEFAULT_RETENTION_DAYS) -> str:
     """Synchronize the common config with shared storage; return upload/download/none."""
+    if not dry_run:
+        archive_legacy_config_backups(config_path)
+        cleanup_config_history(config_path, retention_days)
     local = LocalTransport(config_path.parent)
     local_name = config_path.name
     local_info = local.scan().get(local_name)
@@ -40,7 +45,6 @@ def sync_common_config(config_path: Path, shared: Transport, remote_name: str,
         return direction
     if direction == "download":
         archive_config(config_path)
-        shutil.copy2(config_path, config_path.with_suffix(config_path.suffix + ".savesync.bak"))
     temporary = destination_name + ".savesync.tmp"
     destination.remove(temporary)
     try:

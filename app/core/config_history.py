@@ -1,8 +1,40 @@
 from __future__ import annotations
 
+import re
 import shutil
+import time
 from datetime import datetime
 from pathlib import Path
+
+from .retention import DEFAULT_RETENTION_DAYS
+
+
+def cleanup_config_history(path: Path, retention_days: int = DEFAULT_RETENTION_DAYS) -> None:
+    history = path.parent / "history"
+    if not history.is_dir():
+        return
+    cutoff = time.time() - retention_days * 86400
+    for version in history.iterdir():
+        # copy2 preserves the old config's mtime. Use the archive date instead,
+        # including for versions written before retention was introduced.
+        match = re.fullmatch(r".+_(\d{8}_\d{6}_\d{6})\.[^.]+", version.name)
+        if match is None or version.is_symlink() or not version.is_file():
+            continue
+        try:
+            archived_at = datetime.strptime(match[1], "%Y%m%d_%H%M%S_%f").timestamp()
+        except ValueError:
+            continue
+        if archived_at < cutoff:
+            version.unlink(missing_ok=True)
+
+
+def archive_legacy_config_backups(path: Path) -> None:
+    """Keep old standalone copies in history, then remove the redundant files."""
+    for suffix in (".savesync.bak", ".bak"):
+        legacy = path.with_name(path.name + suffix)
+        if legacy.is_file():
+            archive_config(legacy)
+            legacy.unlink()
 
 
 def archive_config(path: Path) -> Path:

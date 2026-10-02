@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from .config_history import archive_config
+from .config_history import archive_legacy_config_backups
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,8 +22,7 @@ def prepare_layout(root: Path = ROOT) -> Path:
     for source, target in moves:
         if source.exists():
             source.rename(target)
-            if target.name in {"config.yaml.savesync.bak", "config.yaml.bak"}:
-                archive_config(target)
+    archive_legacy_config_backups(root / "config" / "config.yaml")
     return root / "config" / "config.yaml"
 
 

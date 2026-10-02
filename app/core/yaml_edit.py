@@ -4,7 +4,8 @@ import io
 from pathlib import Path
 
 from ruamel.yaml import YAML
-from .config_history import archive_config
+from .config_history import archive_config, archive_legacy_config_backups, cleanup_config_history
+from .retention import backup_retention_days
 
 
 FILTER_HINTS = """# SaveSync: памятка по фильтрам
@@ -73,6 +74,7 @@ def remove_old_hints(data) -> None:
 
 
 def save_config(path: Path, data: dict, filter_hints: bool = True) -> None:
+    retention_days = backup_retention_days(data)
     buffer = io.StringIO()
     yaml = editor()
     if filter_hints:
@@ -84,6 +86,8 @@ def save_config(path: Path, data: dict, filter_hints: bool = True) -> None:
             text = FILTER_HINTS + "\n" + text
     # Validate before backing up or replacing an existing configuration.
     yaml.load(text)
+    archive_legacy_config_backups(path)
+    cleanup_config_history(path, retention_days)
     if path.exists() and path.read_text(encoding="utf-8") == text:
         return
     temporary = path.with_suffix(path.suffix + ".tmp")

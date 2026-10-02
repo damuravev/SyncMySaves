@@ -40,7 +40,7 @@ sync:
 
 backup:
   directory: './backups'
-  retention_days: 14
+  retention_days: 30  # Срок хранения бэкапов сохранений и истории конфигов.
 
 logging:
   directory: './logs'

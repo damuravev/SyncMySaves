@@ -7,6 +7,7 @@ from pathlib import Path
 
 from core.backup import BackupManager
 from core.config import load_config, resolve_from_config
+from core.config_history import archive_legacy_config_backups, cleanup_config_history
 from core.config_sync import sync_common_config
 from core.errors import SaveSyncError, TransportError
 from core.file_filter import FileSelector
@@ -15,6 +16,7 @@ from core.layout import prepare_layout
 from core.logger import setup_logging
 from core.notifications import NotificationManager
 from core.progress import ProgressWriter
+from core.retention import backup_retention_days
 from core.sftp_client import connect_sftp
 from core.sync_engine import SyncEngine
 from core.state import StateStore
@@ -118,15 +120,27 @@ def main() -> int:
                         config.config_path, shared_config, str(config_sync.get("filename", "config.yaml")),
                         float(config.section("sync").get("mtime_tolerance_seconds", 2)),
                         config.dry_run or args.dry_run, logger,
+                        retention_days=backup_retention_days(config.raw),
                     )
                 finally:
                     if config.storage_mode == "local":
                         shared_config.close()
                 if config_direction == "download" and not (config.dry_run or args.dry_run):
                     previous_mode = config.storage_mode
-                    config = load_config(args.config, args.device_config)
+                    config = load_config(config.config_path, args.device_config)
                     if config.storage_mode != previous_mode:
                         raise SaveSyncError("Общий конфиг изменил storage.mode; перезапустите SaveSync.")
+
+            backup_cfg = config.section("backup")
+            retention_days = backup_retention_days(config.raw)
+            backup = BackupManager(
+                resolve_from_config(config, str(backup_cfg.get("directory", "./backups"))),
+                retention_days,
+            )
+            if not (config.dry_run or args.dry_run):
+                archive_legacy_config_backups(config.config_path)
+                cleanup_config_history(config.config_path, retention_days)
+                backup.cleanup()
 
             if args.config_sync_only:
                 message = describe_config_sync(config_direction, config.dry_run or args.dry_run)
@@ -137,12 +151,6 @@ def main() -> int:
 
             runtime = config.section("runtime")
             sync_cfg = config.section("sync")
-            backup_cfg = config.section("backup")
-            backup = BackupManager(
-                resolve_from_config(config, str(backup_cfg.get("directory", "./backups"))),
-                int(backup_cfg.get("retention_days", 14)),
-            )
-            backup.cleanup()
             state = StateStore(resolve_from_config(config, str(runtime.get("state_directory", "./state"))))
             engine = SyncEngine(
                 logger=logger,

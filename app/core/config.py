@@ -10,6 +10,7 @@ import yaml
 from .errors import ConfigError
 from .file_filter import FileSelector
 from .layout import managed_data_path
+from .retention import backup_retention_days
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,7 @@ def load_config(path: str | Path, device_path: str | Path | None = None) -> AppC
         except yaml.YAMLError as exc:
             raise ConfigError(f"Ошибка YAML в локальном конфиге: {exc}") from exc
         raw = _deep_merge(raw, _require_mapping(device_raw, "device root"))
+    backup_retention_days(raw)
     runtime = _require_mapping(raw.get("runtime", {}), "runtime")
     platform_name = str(runtime.get("platform", "")).strip().lower()
     if platform_name not in {"windows", "steamos"}:

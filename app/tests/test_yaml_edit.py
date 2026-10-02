@@ -91,4 +91,4 @@ games:
         history = [p.read_text(encoding="utf-8") for p in (self.root / "history").iterdir()]
         self.assertIn(self.original, history)
         self.assertIn("# remote 1\ngames: {}\n", history)
-        self.assertEqual(self.config.with_suffix(".yaml.savesync.bak").read_text(encoding="utf-8"), "# remote 1\ngames: {}\n")
+        self.assertFalse(self.config.with_suffix(".yaml.savesync.bak").exists())

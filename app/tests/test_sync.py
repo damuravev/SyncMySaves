@@ -158,7 +158,10 @@ class SyncTests(unittest.TestCase):
             direction = sync_common_config(local_config, LocalTransport(shared_dir), "config.yaml", 1, False, DummyLogger())
             self.assertEqual(direction, "download")
             self.assertEqual(local_config.read_text(encoding="utf-8"), "new")
-            self.assertEqual((local_dir / "config.yaml.savesync.bak").read_text(encoding="utf-8"), "old")
+            self.assertFalse((local_dir / "config.yaml.savesync.bak").exists())
+            versions = list((local_dir / "history").iterdir())
+            self.assertEqual(len(versions), 1)
+            self.assertEqual(versions[0].read_text(encoding="utf-8"), "old")
 
     def test_common_config_transfer_between_two_devices_does_not_copy_device_config(self):
         with tempfile.TemporaryDirectory() as tmp:

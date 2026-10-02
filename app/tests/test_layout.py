@@ -28,6 +28,7 @@ class LayoutTests(unittest.TestCase):
             for name in ("state", "backups", "logs"):
                 self.assertEqual((root / "data" / name / "keep.txt").read_text(), name)
             self.assertEqual(len(list((root / "config/history").iterdir())), 1)
+            self.assertFalse((root / "config/config.yaml.savesync.bak").exists())
             prepare_layout(root)
             self.assertEqual(len(list((root / "config/history").iterdir())), 1)
             with patch("core.layout.ROOT", root):

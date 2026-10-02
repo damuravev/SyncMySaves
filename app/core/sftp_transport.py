@@ -5,6 +5,8 @@ import stat
 from contextlib import contextmanager
 from typing import Any
 
+import paramiko
+
 from .errors import TransportError
 from .models import FileInfo
 from .transport import Transport
@@ -57,9 +59,23 @@ class SftpTransport(Transport):
                 prefetch(file_size=self.sftp.stat(path).st_size, max_concurrent_requests=32)
             yield file
 
+    @contextmanager
     def open_write(self, relative_path: str):
         self.make_parent_dirs(relative_path)
-        return self.sftp.open(self._path(relative_path), "wb")
+        with self.sftp.open(self._path(relative_path), "wb") as file:
+            # Like Paramiko putfo(), send WRITE requests without waiting for
+            # each response. Drain outstanding replies before the caller
+            # verifies or publishes the temporary file.
+            set_pipelined = getattr(file, "set_pipelined", None)
+            if callable(set_pipelined):
+                set_pipelined(True)
+            yield file
+            if isinstance(file, paramiko.SFTPFile):
+                # Paramiko 3/4 register WRITE replies without a file owner;
+                # close() can discard their errors. Drain pending requests
+                # explicitly so failures never publish an incomplete file.
+                while file._reqs:
+                    self.sftp._read_response(file._reqs.popleft())
 
     def make_parent_dirs(self, relative_path: str) -> None:
         directory = posixpath.dirname(self._path(relative_path))
