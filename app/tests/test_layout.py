@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from core.layout import ROOT, managed_data_path, prepare_layout
+from core.lock import SingleInstanceLock
 
 
 class LayoutTests(unittest.TestCase):
@@ -81,7 +82,8 @@ class LayoutTests(unittest.TestCase):
             self.assertTrue((root / "config/config.yaml").read_text().startswith("# keep this comment"))
             self.assertTrue((root / "data/state/windows_game.json").exists())
             self.assertTrue((root / "data/logs").is_dir())
-            self.assertFalse((root / "data/.savesync.lock").exists())
+            with SingleInstanceLock(root / "data/.savesync.lock"):
+                pass
             # Reinstallation creates only missing settings and never replaces user config.
             original = (root / "config/config.yaml").read_bytes()
             result = subprocess.run([sys.executable, str(root / "app/setup_layout.py"), "--platform", "windows"],
