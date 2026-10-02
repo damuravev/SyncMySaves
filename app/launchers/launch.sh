@@ -6,7 +6,7 @@ shift
 cd -- "$root"
 python="$root/app/.venv/bin/python"
 [[ -x "$python" ]] || python="$root/.venv/bin/python"
-if [[ "$mode" != sync || "$#" -gt 0 || ! -x "$python" ]]; then
+if [[ "$mode" != ui || ! -x "$python" ]]; then
     if [[ -z "${SAVESYNC_TERMINAL:-}" && ! -t 0 ]] && command -v konsole >/dev/null 2>&1; then
         exec konsole -e env SAVESYNC_TERMINAL=1 bash "$root/app/launchers/terminal_wrapper.sh" "$root/app/launchers/launch.sh" "$mode" "$@"
     fi
@@ -16,12 +16,8 @@ if [[ ! -x "$python" ]]; then
     exit 1
 fi
 case "$mode" in
-    sync)
-        if [[ "$#" -eq 0 ]]; then
-            exec "$python" "$root/app/gamemode_ui.py"
-        fi
-        exec "$python" "$root/app/save_sync.py" "$@"
-        ;;
+    sync) exec "$python" "$root/app/save_sync.py" "$@" ;;
+    ui) exec "$python" "$root/app/gamemode_ui.py" "$@" ;;
     add) exec "$python" "$root/app/add_game.py" "$@" ;;
     config) exec "$python" "$root/app/save_sync.py" --config-sync-only "$@" ;;
     console) exec "$python" "$root/app/save_sync.py" "$@" ;;

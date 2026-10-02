@@ -11,6 +11,9 @@ class Transport(ABC):
     @abstractmethod
     def scan(self, subdir: str = "") -> dict[str, FileInfo]: ...
 
+    def file_info(self, relative_path: str) -> FileInfo | None:
+        return self.scan().get(relative_path)
+
     @abstractmethod
     def exists(self, relative_path: str) -> bool: ...
 

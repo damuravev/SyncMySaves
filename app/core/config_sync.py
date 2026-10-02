@@ -19,8 +19,8 @@ def sync_common_config(config_path: Path, shared: Transport, remote_name: str,
         cleanup_config_history(config_path, retention_days)
     local = LocalTransport(config_path.parent)
     local_name = config_path.name
-    local_info = local.scan().get(local_name)
-    remote_info = shared.scan().get(remote_name)
+    local_info = local.file_info(local_name)
+    remote_info = shared.file_info(remote_name)
     if local_info is None:
         raise FileNotFoundError(config_path)
 

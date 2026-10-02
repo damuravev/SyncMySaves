@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import stat
 from pathlib import Path
 
 from .models import FileInfo
@@ -19,12 +20,27 @@ class LocalTransport(Transport):
         if not base.exists():
             return {}
         result: dict[str, FileInfo] = {}
-        for path in base.rglob("*"):
-            if path.is_file():
-                rel = path.relative_to(base).as_posix()
-                stat = path.stat()
-                result[rel] = FileInfo(rel, stat.st_size, stat.st_mtime)
+        def walk(directory: Path, prefix: str = "") -> None:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    rel = f"{prefix}/{entry.name}" if prefix else entry.name
+                    if entry.is_dir(follow_symlinks=False):
+                        walk(Path(entry.path), rel)
+                    elif entry.is_file():
+                        info = entry.stat()
+                        result[rel] = FileInfo(rel, info.st_size, info.st_mtime)
+
+        walk(base)
         return result
+
+    def file_info(self, relative_path: str) -> FileInfo | None:
+        try:
+            info = self._path(relative_path).stat()
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISREG(info.st_mode):
+            return None
+        return FileInfo(relative_path, info.st_size, info.st_mtime)
 
     def exists(self, relative_path: str) -> bool:
         return self._path(relative_path).exists()

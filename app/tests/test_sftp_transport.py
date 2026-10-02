@@ -14,6 +14,7 @@ import paramiko
 from core.backup import BackupManager
 from core.config_sync import sync_common_config
 from core.local_transport import LocalTransport
+from core.sftp_client import connect_sftp
 from core.sftp_transport import SftpTransport
 from core.sync_engine import SyncEngine
 
@@ -112,6 +113,64 @@ def sftp_session(root, fail_writes=False, server_class=paramiko.SFTPServer):
 
 
 class SftpWriteTests(unittest.TestCase):
+    def test_connection_opens_working_sftp_channel_with_larger_receive_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "save.sav").write_bytes(b"save")
+            with sftp_session(root) as existing:
+                ssh = Mock()
+                ssh.get_transport.return_value = existing.get_channel().get_transport()
+                with patch("core.sftp_client.paramiko.SSHClient", return_value=ssh):
+                    client, sftp = connect_sftp({"auth": {"type": "password", "password": "test"}}, Mock())
+                try:
+                    self.assertIs(client, ssh)
+                    self.assertEqual(sftp.get_channel().in_window_size, 8 * 1024 * 1024)
+                    self.assertEqual(SftpTransport(sftp, "/").file_info("save.sav").size, 4)
+                finally:
+                    sftp.close()
+
+    def test_scan_reads_multiple_pages_and_reuses_existing_parent_directories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            nested = root / "nested"
+            nested.mkdir()
+            for index in range(180):
+                (root / f"save-{index}.sav").write_bytes(b"save")
+            (nested / "Иван.sav").write_bytes(b"nested")
+            with sftp_session(root) as sftp:
+                transport = SftpTransport(sftp, "/")
+                files = transport.scan()
+                self.assertEqual(len(files), 181)
+                self.assertEqual(files["nested/Иван.sav"].size, 6)
+                self.assertEqual(transport.file_info("nested/Иван.sav"), files["nested/Иван.sav"])
+                self.assertIsNone(transport.file_info("missing.sav"))
+                self.assertIsNone(transport.file_info("nested"))
+                with patch.object(sftp, "mkdir", wraps=sftp.mkdir) as mkdir:
+                    for index in range(3):
+                        with transport.open_write(f"nested/new-{index}.sav") as file:
+                            file.write(b"new")
+                    mkdir.assert_not_called()
+                    with transport.open_write("created/subdir/save.sav") as file:
+                        file.write(b"new")
+                    self.assertEqual(mkdir.call_count, 2)
+                    with transport.open_write("created/subdir/another.sav") as file:
+                        file.write(b"new")
+                    self.assertEqual(mkdir.call_count, 2)
+                self.assertEqual(len(transport.scan()), 186)
+
+    def test_failed_mkdir_does_not_poison_directory_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with sftp_session(root) as sftp:
+                transport = SftpTransport(sftp, "/")
+                with patch.object(sftp, "mkdir", side_effect=PermissionError("denied")):
+                    with self.assertRaises(FileNotFoundError):
+                        transport.make_parent_dirs("created/save.sav")
+                self.assertNotIn("/created", transport._directories)
+                with transport.open_write("created/save.sav") as file:
+                    file.write(b"new")
+                self.assertEqual((root / "created/save.sav").read_bytes(), b"new")
+
     def test_upload_pipelines_requests_and_preserves_complete_content(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

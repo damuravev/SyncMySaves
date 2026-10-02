@@ -512,7 +512,7 @@ class SftpReadTests(unittest.TestCase):
         sftp.stat.return_value = SimpleNamespace(st_size=len(content))
         transport = SftpTransport(sftp, "/saves")
         self.assertEqual(sha256_file(transport, "slot.sav"), hashlib.sha256(content).hexdigest())
-        remote_file.prefetch.assert_called_once_with(file_size=len(content), max_concurrent_requests=32)
+        remote_file.prefetch.assert_called_once_with(file_size=len(content), max_concurrent_requests=64)
         self.assertTrue(remote_file.closed)
 
     def test_prefetch_setup_failure_closes_remote_handle(self):

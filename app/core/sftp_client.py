@@ -50,7 +50,10 @@ def connect_sftp(settings: dict, logger) -> tuple[paramiko.SSHClient, paramiko.S
 
         try:
             client.connect(**kwargs)
-            return client, client.open_sftp()
+            # A larger receive window avoids stalling prefetched downloads
+            # while waiting for SSH window acknowledgements on slower links.
+            sftp = paramiko.SFTPClient.from_transport(client.get_transport(), window_size=8 * 1024 * 1024)
+            return client, sftp
         except Exception as exc:
             last_error = exc
             client.close()

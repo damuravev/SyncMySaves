@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import time
 from typing import Callable, Any
 
 from .backup import BackupManager, select_backup_files
@@ -62,12 +64,15 @@ class SyncEngine:
             "direction": f"{left_name} ↔ {right_name}",
             "message": "Сканирование и сравнение файлов…",
         })
+        scan_started = time.monotonic()
         try:
             left_files = {p: i for p, i in left.scan().items() if eligible(p)}
             right_files = {p: i for p, i in right.scan().items() if eligible(p)}
         except Exception:
             self.logger.exception("[%s] Не удалось сопоставить файлы; синхронизация игры отменена", game_name)
             return SyncStats(failed=1)
+        self.logger.info("[%s] Сканирование: %s и %s файлов за %.2f с", game_name,
+                         len(left_files), len(right_files), time.monotonic() - scan_started)
         stats = SyncStats(final_paths=set(left_files) | set(right_files))
         if comparison_cache is not None:
             comparison_cache.prune(left_files, right_files)
@@ -248,7 +253,7 @@ class SyncEngine:
                                     "direction": f"{source_name} → {destination_name}",
                                     "message": "Файл обработан"})
 
-        if not self.dry_run and stats.failed == 0:
+        if not self.dry_run and stats.failed == 0 and (stats.copied or stats.deleted):
             stats.final_paths = {p for p in set(left.scan()) | set(right.scan()) if eligible(p)}
         else:
             stats.final_paths = set(left_files) | set(right_files)
@@ -266,12 +271,24 @@ class SyncEngine:
         try:
             file_done = 0
             file_total = action.source.size if action.source is not None else 0
+            digest = hashlib.sha256() if self.verify_sha256 else None
+            transfer_started = time.monotonic()
+            self.progress_callback({
+                "phase": "copy", "transfer_active": True, "game": game_name, "path": path,
+                "files_done": files_done, "files_total": files_total,
+                "file_bytes_done": 0, "file_bytes_total": file_total,
+                "game_bytes_done": game_bytes_done, "game_bytes_total": game_bytes_total,
+                "source_name": source_name, "destination_name": destination_name,
+                "direction": f"{source_name} → {destination_name}", "message": "Передача файла…",
+            })
             with source.open_read(path) as src, destination.open_write(temp_path) as dst:
                 while chunk := src.read(1024 * 1024):
                     dst.write(chunk)
+                    if digest is not None:
+                        digest.update(chunk)
                     file_done += len(chunk)
                     self.progress_callback({
-                        "phase": "copy", "game": game_name, "path": path,
+                        "phase": "copy", "transfer_active": True, "game": game_name, "path": path,
                         "files_done": files_done, "files_total": files_total,
                         "file_bytes_done": file_done, "file_bytes_total": file_total,
                         "game_bytes_done": game_bytes_done + file_done,
@@ -280,7 +297,12 @@ class SyncEngine:
                         "direction": f"{source_name} → {destination_name}",
                         "message": "Передача файла…",
                     })
-            if self.verify_sha256:
+            transfer_elapsed = max(time.monotonic() - transfer_started, 0.001)
+            if action.source is not None and file_done != action.source.size:
+                raise IOError(f"Размер источника изменился во время передачи: {path}")
+            self.logger.info("[%s] Передано %s: %s байт за %.2f с (%.2f МиБ/с)", game_name,
+                             path, file_done, transfer_elapsed, file_done / transfer_elapsed / 1024**2)
+            if digest is not None:
                 self.progress_callback({
                     "phase": "verify", "game": game_name, "path": path,
                     "files_done": files_done, "files_total": files_total,
@@ -291,8 +313,10 @@ class SyncEngine:
                     "direction": f"{source_name} → {destination_name}",
                     "message": "Проверка SHA256…",
                 })
-                source_hash = sha256_file(source, path)
-                destination.verify_hash(temp_path, source_hash)
+                verify_started = time.monotonic()
+                destination.verify_hash(temp_path, digest.hexdigest())
+                self.logger.info("[%s] Проверка SHA256 %s: %.2f с", game_name, path,
+                                 time.monotonic() - verify_started)
             destination.replace(temp_path, path)
             if action.source is not None:
                 destination.set_mtime(path, action.source.mtime)

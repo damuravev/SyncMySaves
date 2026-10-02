@@ -58,7 +58,7 @@ class LayoutTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="save sync ") as tmp:
             root = Path(tmp).resolve()
             shutil.copytree(ROOT / "app", root / "app", ignore=shutil.ignore_patterns(".venv", "__pycache__", "legacy_pycache"))
-            for name in ("run.sh", "add_game.sh"):
+            for name in ("run.sh", "run_ui.sh", "add_game.sh"):
                 shutil.copy2(ROOT / name, root / name)
             runtime = root / "app/.venv/bin"
             runtime.mkdir(parents=True)
@@ -75,7 +75,7 @@ class LayoutTests(unittest.TestCase):
                 "# keep this comment\nruntime: {platform: windows}\n"
                 "storage: {mode: local}\npaths: {local_sync_root: shared}\n"
                 "games: {game: {windows: saves}}\n", encoding="utf-8")
-            result = subprocess.run(["bash", str(root / "app/launchers/launch.sh"), "console"],
+            result = subprocess.run(["bash", str(root / "run.sh")],
                                     cwd="/", env={**os.environ, "SAVESYNC_TERMINAL": "1"}, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((root / "shared/game/save.sav").read_bytes(), b"test save")
@@ -91,3 +91,28 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((root / "config/config.yaml").read_bytes(), original)
             self.assertTrue((root / "config/device.yaml").exists())
+
+    def test_only_explicit_ui_launcher_selects_the_graphical_entrypoint(self):
+        with tempfile.TemporaryDirectory(prefix="save sync ") as tmp:
+            root = Path(tmp).resolve()
+            launchers = root / "app/launchers"
+            launchers.mkdir(parents=True)
+            shutil.copy2(ROOT / "app/launchers/launch.sh", launchers / "launch.sh")
+            for name in ("run.sh", "run_ui.sh"):
+                shutil.copy2(ROOT / name, root / name)
+            runtime = root / "app/.venv/bin"
+            runtime.mkdir(parents=True)
+            (runtime / "python").write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            (runtime / "python").chmod(0o755)
+            for launcher, arguments, entrypoint in (
+                ("run.sh", [], "save_sync.py"),
+                ("run.sh", ["--dry-run"], "save_sync.py"),
+                ("run_ui.sh", [], "gamemode_ui.py"),
+                ("run_ui.sh", ["--game", "with spaces"], "gamemode_ui.py"),
+            ):
+                with self.subTest(launcher=launcher, arguments=arguments):
+                    result = subprocess.run(["bash", str(root / launcher), *arguments], cwd="/",
+                                            env={**os.environ, "SAVESYNC_TERMINAL": "1"},
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.splitlines(), [str(root / "app" / entrypoint), *arguments])
