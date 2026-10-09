@@ -348,7 +348,8 @@ class SftpWriteTests(unittest.TestCase):
             with sftp_session(root) as existing:
                 ssh = Mock()
                 ssh.get_transport.return_value = existing.get_channel().get_transport()
-                with patch("core.sftp_client.paramiko.SSHClient", return_value=ssh):
+                with patch("core.sftp_client.paramiko.SSHClient", return_value=ssh), \
+                        patch("core.sftp_client.sys", platform="linux"):
                     client, sftp = connect_sftp({"auth": {"type": "password", "password": "test"}}, Mock())
                 try:
                     self.assertIs(client, ssh)

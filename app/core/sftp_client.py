@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import socket
+import sys
 import time
 from pathlib import Path
 
 import paramiko
 
 from .errors import TransportError
+
+
+WINDOWS_SEND_BUFFER_BYTES = 1024 * 1024
 
 
 def connect_sftp(settings: dict, logger) -> tuple[paramiko.SSHClient, paramiko.SFTPClient]:
@@ -48,15 +53,40 @@ def connect_sftp(settings: dict, logger) -> tuple[paramiko.SSHClient, paramiko.S
         else:
             raise TransportError("sftp.auth.type должен быть key или password.")
 
+        sock = None
         try:
+            if sys.platform == "win32":
+                # Windows measurements: the default 64 KiB send buffer caused
+                # long socket.send waits; 1 MiB removed the upload bottleneck.
+                # Configure the owned TCP socket before handing it to Paramiko.
+                # Leave Linux/SteamOS buffering and larger buffers untouched.
+                sock = socket.create_connection((kwargs["hostname"], kwargs["port"]), timeout=timeout)
+                try:
+                    current = sock.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF)
+                    if current < WINDOWS_SEND_BUFFER_BYTES:
+                        sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, WINDOWS_SEND_BUFFER_BYTES)
+                    logger.debug("SFTP буфер отправки TCP: %s байт",
+                                 sock.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF))
+                except OSError as exc:
+                    # Tuning is optional: unsupported socket options must not
+                    # prevent an otherwise usable and verified SSH connection.
+                    logger.warning("Не удалось настроить буфер отправки SFTP: %s", exc)
+                kwargs["sock"] = sock
             client.connect(**kwargs)
             # A larger receive window avoids stalling prefetched downloads
             # while waiting for SSH window acknowledgements on slower links.
             sftp = paramiko.SFTPClient.from_transport(client.get_transport(), window_size=8 * 1024 * 1024)
             return client, sftp
-        except Exception as exc:
+        except BaseException as exc:
+            try:
+                client.close()
+            finally:
+                if sock is not None:
+                    # SSHClient may fail before Transport takes ownership.
+                    sock.close()
+            if not isinstance(exc, Exception):
+                raise
             last_error = exc
-            client.close()
             logger.warning("SFTP недоступен, попытка %s/%s: %s", attempt, retries, exc)
             if attempt < retries:
                 time.sleep(delay)
