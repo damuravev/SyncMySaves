@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import cProfile
 import getpass
 import hashlib
 import io
@@ -15,12 +16,13 @@ import sys
 import tempfile
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from unittest.mock import patch
 
 import paramiko
+import cryptography
 
 from core.backup import BackupManager
 from core.file_filter import FileSelector
@@ -30,9 +32,12 @@ from core.progress import ProgressWriter
 from core.sftp_transport import SftpTransport
 from core.sync_engine import SyncEngine
 from core.verifier import sha256_file
+from sftp_diagnostics import SSHTrace, fit_write_payload, thread_switch_interval
 
 
 METHODS = ("putfo", "legacy", "transport", "sync", "sync-json")
+DIAGNOSTIC_METHODS = ("transport", "transport-fit", "transport-switch", "transport-fit-switch")
+ALL_METHODS = METHODS + DIAGNOSTIC_METHODS[1:]
 
 
 @dataclass
@@ -52,6 +57,11 @@ class Measurements:
     transfer_seconds: float = 0.0
     cpu_seconds: float = 0.0
     sha256_ok: bool = False
+    source_read_seconds: float = 0.0
+    thread_switch_seconds: float = 0.0
+    write_payload_min_bytes: int = 0
+    write_payload_max_bytes: int = 0
+    ssh_trace: dict | None = None
 
     def result(self):
         data = asdict(self)
@@ -90,11 +100,25 @@ class TimedFile:
                 self.metrics.tracking_upload = False
 
 
+class TimedReader(TimedFile):
+    def read(self, size=-1):
+        started = time.perf_counter()
+        try:
+            return self.file.read(size)
+        finally:
+            self.metrics.source_read_seconds += time.perf_counter() - started
+
+    def __exit__(self, *exc):
+        return self.file.__exit__(*exc)
+
+
 @contextmanager
-def timed_context(context, metrics):
+def timed_context(context, metrics, profiler=None):
     started = time.perf_counter()
     transfer_started = started
     metrics.tracking_upload = True
+    if profiler is not None:
+        profiler.enable()
     file = context.__enter__()
     metrics.open_seconds += time.perf_counter() - started
     try:
@@ -109,6 +133,8 @@ def timed_context(context, metrics):
             metrics.close_seconds += time.perf_counter() - started
             metrics.transfer_seconds += time.perf_counter() - transfer_started
             metrics.tracking_upload = False
+            if profiler is not None:
+                profiler.disable()
     else:
         started = time.perf_counter()
         try:
@@ -117,6 +143,8 @@ def timed_context(context, metrics):
             metrics.close_seconds += time.perf_counter() - started
             metrics.transfer_seconds += time.perf_counter() - transfer_started
             metrics.tracking_upload = False
+            if profiler is not None:
+                profiler.disable()
 
 
 @contextmanager
@@ -138,6 +166,9 @@ def response_timings(sftp, metrics):
     def request(owner, command, *args):
         if command == paramiko.sftp.CMD_WRITE:
             metrics.write_requests += 1
+            size = len(args[-1])
+            metrics.write_payload_min_bytes = min(metrics.write_payload_min_bytes or size, size)
+            metrics.write_payload_max_bytes = max(metrics.write_payload_max_bytes, size)
             active_file[0] = owner if owner is not type(None) else active_file[0]
         number = async_request(owner, command, *args)
         if command == paramiko.sftp.CMD_WRITE:
@@ -179,10 +210,20 @@ def response_timings(sftp, metrics):
         yield
 
 
-def benchmark_one(sftp, source, remote_root, method, repeat, workdir):
+@contextmanager
+def fitted_write(transport, name):
+    with transport.open_write(name) as upload:
+        upload.REQUEST_SIZE = fit_write_payload(upload)
+        yield upload
+
+
+def benchmark_one(sftp, source, remote_root, method, repeat, workdir,
+                  trace_ssh=False, profile_dir=None):
     size = source.stat().st_size
     metrics = Measurements(method, repeat, size)
     metrics.tracking_upload = False
+    switch = 0.001 if method.endswith("-switch") else None
+    profiler = cProfile.Profile() if profile_dir is not None else None
     transport = SftpTransport(sftp, remote_root)
     transport._directories.add(remote_root)  # Scratch dir already exists.
     name = f"{repeat}-{method}.bin"
@@ -200,14 +241,24 @@ def benchmark_one(sftp, source, remote_root, method, repeat, workdir):
             local.mkdir()
             shutil.copyfile(source, local / name)
         started, cpu_started = time.perf_counter(), time.process_time()
-        with response_timings(sftp, metrics):
+        trace = SSHTrace(sftp, metrics) if trace_ssh else None
+        with thread_switch_interval(switch), response_timings(sftp, metrics), \
+                trace if trace is not None else nullcontext():
+            metrics.thread_switch_seconds = sys.getswitchinterval()
             if method == "putfo":
-                with source.open("rb") as file:
-                    sftp.putfo(file, posixpath.join(remote_root, name), file_size=size, confirm=True)
-            elif method in ("legacy", "transport"):
+                with TimedReader(source.open("rb"), metrics) as file:
+                    if profiler is not None:
+                        profiler.enable()
+                    try:
+                        sftp.putfo(file, posixpath.join(remote_root, name), file_size=size, confirm=True)
+                    finally:
+                        if profiler is not None:
+                            profiler.disable()
+            elif method == "legacy" or method.startswith("transport"):
                 context = (legacy_write(sftp, posixpath.join(remote_root, name)) if method == "legacy"
+                           else fitted_write(transport, name) if "-fit" in method
                            else transport.open_write(name))
-                with source.open("rb") as src, timed_context(context, metrics) as dst:
+                with TimedReader(source.open("rb"), metrics) as src, timed_context(context, metrics, profiler) as dst:
                     while chunk := src.read(1024**2):
                         dst.write(chunk)
             else:
@@ -226,12 +277,17 @@ def benchmark_one(sftp, source, remote_root, method, repeat, workdir):
                 progress = ProgressWriter(str(workdir / "progress.json") if method == "sync-json" else None)
                 engine = SyncEngine(logging.getLogger("benchmark"), False, 1, True, True,
                                     ".savesync.tmp", BackupManager(workdir / "backups"), progress)
-                with patch.object(transport, "open_write", lambda path: timed_context(original_write(path), metrics)), \
+                local_transport = LocalTransport(local)
+                original_read = local_transport.open_read
+                with patch.object(transport, "open_write", lambda path: timed_context(original_write(path), metrics, profiler)), \
+                        patch.object(local_transport, "open_read", lambda path: TimedReader(original_read(path), metrics)), \
                         patch("core.normalized_transport.sha256_file", timed_hash):
-                    stats = engine.sync_game("benchmark", "Benchmark", LocalTransport(local), transport,
+                    stats = engine.sync_game("benchmark", "Benchmark", local_transport, transport,
                                              selector=FileSelector(include_files=(name,)))
                 if stats.failed or stats.copied != 1:
                     raise IOError("Full SaveSync transfer failed")
+        if trace is not None:
+            metrics.ssh_trace = trace.result()
         # All modes get the same SHA256 readback. Full SyncEngine already did it.
         if not method.startswith("sync"):
             verify_started = time.perf_counter()
@@ -245,12 +301,19 @@ def benchmark_one(sftp, source, remote_root, method, repeat, workdir):
         metrics.cpu_seconds = time.process_time() - cpu_started
         return metrics.result()
     finally:
+        if profiler is not None:
+            profiler.disable()
         # Remove only these exact benchmark paths, no recursive deletion.
-        transport.remove(name + ".savesync.tmp")
-        transport.remove(name)
+        try:
+            transport.remove(name + ".savesync.tmp")
+            transport.remove(name)
+        finally:
+            if profiler is not None:
+                profiler.dump_stats(str(profile_dir / f"{repeat}-{method}.pstats"))
 
 
-def run_benchmark(sftp, source, remote_dir, repeats=3, methods=METHODS):
+def run_benchmark(sftp, source, remote_dir, repeats=3, methods=METHODS,
+                  trace_ssh=False, profile_dir=None, on_result=None):
     # mkdir must succeed; never reuse or truncate a directory with this name.
     scratch = posixpath.join(remote_dir, "savesync-benchmark-" + uuid.uuid4().hex)
     sftp.mkdir(scratch)
@@ -262,9 +325,12 @@ def run_benchmark(sftp, source, remote_dir, repeats=3, methods=METHODS):
                 order = list(methods)
                 offset = (repeat - 1) % len(order)
                 for method in order[offset:] + order[:offset]:
-                    result = benchmark_one(sftp, source, scratch, method, repeat, Path(tmp))
+                    result = benchmark_one(sftp, source, scratch, method, repeat, Path(tmp),
+                                           trace_ssh=trace_ssh, profile_dir=profile_dir)
                     results.append(result)
                     print(json.dumps(result, ensure_ascii=False), flush=True)
+                    if on_result is not None:
+                        on_result(result)
     finally:
         sftp.rmdir(scratch)
     return results
@@ -282,25 +348,55 @@ def main():
     parser.add_argument("--ask-passphrase", action="store_true")
     parser.add_argument("--known-hosts", type=Path)
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--methods", nargs="+", choices=METHODS, default=list(METHODS))
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--methods", nargs="+", choices=ALL_METHODS)
+    modes.add_argument("--diagnostic-suite", action="store_true",
+                       help="Compare baseline, SSH frame fitting, 1ms thread switching, and both")
+    parser.add_argument("--trace-ssh", action="store_true", help="Measure SSH layers; durations overlap")
+    parser.add_argument("--profile-dir", type=Path, help="Save upload-only cProfile data in a new run subdirectory")
     parser.add_argument("--tcp-nodelay", action="store_true", help="Diagnostic A/B: disable TCP Nagle")
+    parser.add_argument("--send-buffer-kib", type=int,
+                        help="Diagnostic A/B on a fresh connection: request SO_SNDBUF in KiB")
     parser.add_argument("--output", type=Path, help="Optional JSON report (no credentials)")
     args = parser.parse_args()
+    methods = args.methods or (DIAGNOSTIC_METHODS if args.diagnostic_suite else METHODS)
     if not args.file.is_file() or args.repeats < 1 or (args.key and args.password):
         parser.error("Provide an existing file, positive repeats, and one authentication method")
+    if args.send_buffer_kib is not None and not 1 <= args.send_buffer_kib <= 65536:
+        parser.error("Send buffer must be between 1 and 65536 KiB")
     if args.output and args.output.resolve() == args.file.resolve():
         parser.error("Report must not overwrite the source file")
     # Suppress external library logs too: no authentication details in reports.
     logging.getLogger().addHandler(logging.NullHandler())
     logging.getLogger().setLevel(logging.CRITICAL)
     ssh = paramiko.SSHClient()
-    ssh.load_system_host_keys()
-    if args.known_hosts:
-        ssh.load_host_keys(str(args.known_hosts.expanduser()))
-    ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
     sock = None
+    report = {"status": "running", "results": []}
+
+    def save_report():
+        if args.output:
+            args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    def result_ready(result):
+        report["results"].append(result)
+        save_report()
+
     try:
+        ssh.load_system_host_keys()
+        if args.known_hosts:
+            ssh.load_host_keys(str(args.known_hosts.expanduser()))
+        ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
+        profile_dir = None
+        if args.profile_dir:
+            profile_dir = args.profile_dir / ("run-" + uuid.uuid4().hex)
+            profile_dir.mkdir(parents=True)
         sock = socket.create_connection((args.host, args.port), timeout=15)
+        send_buffer_initial = sock.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF)
+        if args.send_buffer_kib is not None:
+            # Apply only to this new benchmark connection. On Windows an
+            # explicit SO_SNDBUF disables dynamic buffering; setting the old
+            # numeric size again would not restore the untouched baseline.
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, args.send_buffer_kib * 1024)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, int(args.tcp_nodelay))
         ssh.connect(args.host, port=args.port, username=args.username, sock=sock,
                     key_filename=str(args.key.expanduser()) if args.key else None,
@@ -317,23 +413,42 @@ def main():
                         "ssh_send_window_initial": channel.out_window_size,
                         "ssh_send_max_packet": channel.out_max_packet_size,
                         "cipher_upload": ssh.get_transport().local_cipher,
+                        "thread_switch_seconds_initial": sys.getswitchinterval(),
+                        "gil_enabled": getattr(sys, "_is_gil_enabled", lambda: True)(),
+                        "cryptography": cryptography.__version__,
+                        "socket_send_buffer_initial_bytes": send_buffer_initial,
+                        "socket_send_buffer_requested_bytes": args.send_buffer_kib * 1024 if args.send_buffer_kib else None,
+                        "socket_send_buffer_actual_bytes": sock.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF),
+                        "socket_receive_buffer_bytes": sock.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF),
                         "source_size_bytes": args.file.stat().st_size}
             print(json.dumps({"environment": metadata}), flush=True)
-            results = run_benchmark(sftp, args.file, args.remote_dir, args.repeats, args.methods)
-        if args.output:
-            args.output.write_text(json.dumps({"environment": metadata, "results": results},
-                                             indent=2, ensure_ascii=False), encoding="utf-8")
+            report["environment"] = metadata
+            save_report()
+            run_benchmark(sftp, args.file, args.remote_dir, args.repeats, methods,
+                          trace_ssh=args.trace_ssh or args.diagnostic_suite,
+                          profile_dir=profile_dir, on_result=result_ready)
+        report["status"] = "completed"
+        save_report()
         return 0
     except Exception as exc:
         # Exception messages may include server-controlled strings. Print only
         # the type; credentials, settings and tracebacks are never logged.
         print(f"Benchmark failed ({type(exc).__name__}); check host key, access and scratch cleanup.",
               file=sys.stderr)
+        report["status"] = "failed"
+        report["error_type"] = type(exc).__name__
         return 1
+    except KeyboardInterrupt:
+        report["status"] = "interrupted"
+        return 130
     finally:
         ssh.close()
         if sock is not None:
             sock.close()
+        try:
+            save_report()
+        except OSError:
+            pass
 
 
 if __name__ == "__main__":
