@@ -216,6 +216,12 @@ cython_debug/
 tempCodeRunnerFile.py
 
 *.pstats
+*.prof
+*.lprof
+# Local measurement/diagnostic output; keep application JSON and tests tracked.
+/benchmark-results/
+/profiling-results/
+/diagnostics/
 
 # Ruff stuff:
 .ruff_cache/

@@ -12,7 +12,6 @@ from unittest.mock import Mock, patch
 
 import paramiko
 
-from benchmark_sftp_scan import benchmark, main as benchmark_main, synthetic_tree
 from core.backup import BackupManager
 from core.errors import TransportError
 from core.local_transport import LocalTransport
@@ -20,6 +19,23 @@ from core.normalized_transport import NormalizedTransport
 from core.sftp_transport import SftpTransport
 from core.sync_engine import SyncEngine
 from test_sftp_transport import FilesystemServer, sftp_session
+
+
+def synthetic_tree():
+    """Stable Unicode tree: 120 directories including root, 204 files."""
+    tree = {"/": []}
+    for slot in range(17):
+        parent = f"/Игрок {slot} é"
+        tree["/"].append(SimpleNamespace(filename=parent[1:], st_mode=stat.S_IFDIR))
+        tree[parent] = []
+        for save in range(6):
+            name = f"Сохранение {save}"
+            tree[parent].append(SimpleNamespace(filename=name, st_mode=stat.S_IFDIR))
+            tree[parent + "/" + name] = [
+                SimpleNamespace(filename=f"file-{i}.sav", st_mode=stat.S_IFREG,
+                                st_size=1024 + save, st_mtime=1700000000 + slot)
+                for i in range(2)]
+    return tree
 
 
 class ControlledClient:
@@ -246,18 +262,6 @@ class ParallelScanTests(unittest.TestCase):
             NormalizedTransport(ControlledTransport(tree), ".tmp", "remote").scan(progress_callback=events.append)
         self.assertFalse(any(e["scan_complete"] for e in events))
 
-    def test_benchmark_checks_metadata_not_just_counts_and_does_no_writes(self):
-        output = []
-        tree = {"/": [SimpleNamespace(filename="save", st_mode=stat.S_IFREG, st_size=1, st_mtime=1)]}
-
-        def factory(channels):
-            variant = {"/": [SimpleNamespace(filename="save", st_mode=stat.S_IFREG, st_size=channels, st_mtime=1)]}
-            return ControlledTransport(tree if channels == 1 else variant, channels, delay=0)
-
-        self.assertEqual(benchmark(factory, 2, output.append), 1)
-        self.assertTrue(any("metadata_match=False" in line for line in output))
-        self.assertIn("No recommendation", output[-1])
-
     def test_real_channels_use_same_ssh_close_extras_and_preserve_primary_io(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -354,24 +358,6 @@ class ParallelScanTests(unittest.TestCase):
                 self.assertIsNotNone(caught.exception.__cause__)
                 self.assertTrue(sftp.get_channel().closed)
                 self.assert_no_scan_threads()
-
-    def test_real_benchmark_cli_uses_existing_config_without_mutations(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "game/nested").mkdir(parents=True)
-            (root / "game/nested/save.sav").write_bytes(b"precious")
-            config = root / "config.yaml"
-            config.write_text("runtime: {platform: windows}\nstorage: {mode: sftp}\n"
-                              "paths: {sftp_sync_root: /}\ngames: {game: {windows: unused}}\n")
-            original_config = config.read_bytes()
-            with sftp_session(root) as sftp, \
-                    patch("benchmark_sftp_scan.connect_sftp", return_value=(Mock(), sftp)), \
-                    patch("builtins.print") as output:
-                self.assertEqual(benchmark_main(["--config", str(config), "--game", "game", "--repeats", "2"]), 0)
-            self.assertEqual((root / "game/nested/save.sav").read_bytes(), b"precious")
-            self.assertEqual(config.read_bytes(), original_config)
-            self.assertTrue(any("metadata_match=True" in call.args[0] for call in output.call_args_list))
-            self.assert_no_scan_threads()
 
 
 if __name__ == "__main__":

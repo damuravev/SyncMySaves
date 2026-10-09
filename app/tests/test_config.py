@@ -14,6 +14,7 @@ from core.game_id import make_game_id
 if yaml is not None:
     from core.config import load_config
     from core.errors import ConfigError
+    from core.transport_factory import create_game_transports
 
 
 @unittest.skipIf(yaml is None, "PyYAML не установлен в системном Python")
@@ -23,10 +24,16 @@ class ConfigTests(unittest.TestCase):
             root = Path(tmp)
             (root / "config.yaml").write_text("paths: {sftp_sync_root: /saves}\ngames: {game: {windows: unused}}\n", encoding="utf-8")
             device = root / "device.yaml"
-            for options in ("", "scan_channels: 4, scan_timeout_seconds: 15"):
+            for options, expected in (("", 1), ("scan_channels: 1", 1), ("scan_channels: 2", 2),
+                                      ("scan_channels: 4, scan_timeout_seconds: 15", 4), ("scan_channels: 8", 8)):
                 device.write_text("runtime: {platform: windows}\nstorage: {mode: sftp}\nsftp: {" + options + "}\n")
-                load_config(root / "config.yaml")
-            for options in ("scan_channels: 3", "scan_channels: true", "scan_channels: 2.0",
+                with self.subTest(options=options):
+                    config = load_config(root / "config.yaml")
+                    _, remote = create_game_transports(config, config.games[0], object())
+                    self.assertEqual(remote.scan_channels, expected)
+                    self.assertNotIn("scan_channels", config.common_raw.get("sftp", {}))
+            for options in ("scan_channels: 0", "scan_channels: -1", "scan_channels: 3", "scan_channels: 16",
+                            "scan_channels: '8'", "scan_channels: true", "scan_channels: 2.0",
                             "scan_timeout_seconds: 0", "scan_timeout_seconds: .inf", "scan_timeout_seconds: .nan"):
                 device.write_text("runtime: {platform: windows}\nstorage: {mode: sftp}\nsftp: {" + options + "}\n")
                 with self.subTest(options=options), self.assertRaises(ConfigError):

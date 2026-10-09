@@ -13,11 +13,72 @@ import venv
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+import setup_layout
+
+from core.config import load_config
 from core.layout import ROOT, managed_data_path, prepare_layout
 from core.lock import SingleInstanceLock
+from core.transport_factory import create_game_transports
 
 
 class LayoutTests(unittest.TestCase):
+    def run_setup(self, root, platform):
+        # Exercise the exact setup entrypoint used by both installers, with
+        # all generated configuration/data confined to a temporary checkout.
+        with patch("setup_layout.ROOT", root), \
+                patch("setup_layout.prepare_layout", side_effect=lambda: prepare_layout(root)), \
+                patch("sys.argv", ["setup_layout.py", "--platform", platform]), patch("builtins.print"):
+            setup_layout.main()
+
+    def test_new_install_uses_valid_device_template_with_eight_scan_channels(self):
+        for platform in ("windows", "steamos"):
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                shutil.copytree(ROOT / "app/templates", root / "app/templates")
+                self.run_setup(root, platform)
+                config_path = root / "config/config.yaml"
+                device = config_path.with_name("device.yaml")
+                self.assertEqual(device.read_bytes(),
+                                 (ROOT / f"app/templates/device.{platform}.example.yaml").read_bytes())
+                settings = yaml.safe_load(device.read_text(encoding="utf-8"))
+                self.assertEqual(settings["runtime"]["platform"], platform)
+                self.assertEqual(settings["sftp"]["scan_channels"], 8)
+                self.assertNotIn("scan_channels", yaml.safe_load(config_path.read_text(encoding="utf-8"))["sftp"])
+                # Windows initially selects local storage; validate the same
+                # template when the user selects SFTP, without connecting.
+                settings["storage"]["mode"] = "sftp"
+                device.write_text(yaml.safe_dump(settings, allow_unicode=True), encoding="utf-8")
+                config = load_config(config_path)
+                self.assertEqual(config.platform, platform)
+                _, remote = create_game_transports(config, config.games[0], object())
+                self.assertEqual(remote.scan_channels, 8)
+
+    def test_reinstall_preserves_existing_device_bytes_and_selected_scan_mode(self):
+        for platform in ("windows", "steamos"):
+            for channels in (None, 1, 2, 4, 8):
+                with self.subTest(platform=platform, channels=channels), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp).resolve()
+                    shutil.copytree(ROOT / "app/templates", root / "app/templates")
+                    self.run_setup(root, platform)
+                    config_path = root / "config/config.yaml"
+                    device = config_path.with_name("device.yaml")
+                    chosen = "" if channels is None else f"  scan_channels: {channels}\n"
+                    original_device = (f"# Пользовательские настройки\nruntime: {{platform: {platform}}}\n"
+                                       f"storage: {{mode: sftp}}\nsftp:\n{chosen}"
+                                       "  auth: {type: key, key_file: custom-key, allow_unknown_host: false}\n").encode("utf-8")
+                    device.write_bytes(original_device)
+                    original_config = config_path.read_bytes()
+                    # Repeated setup and even selection of another template
+                    # must preserve all existing settings, comments and auth.
+                    self.run_setup(root, platform)
+                    self.run_setup(root, "steamos" if platform == "windows" else "windows")
+                    self.assertEqual(device.read_bytes(), original_device)
+                    self.assertEqual(config_path.read_bytes(), original_config)
+                    config = load_config(config_path)
+                    _, remote = create_game_transports(config, config.games[0], object())
+                    self.assertEqual(remote.scan_channels, 1 if channels is None else channels)
+
     def prepare_runtime(self, root):
         if os.name == "nt":
             # Use the native Windows venv redirectors, not a POSIX shim that
