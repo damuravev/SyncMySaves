@@ -29,7 +29,10 @@ def create_game_transports(config, game, sftp_client=None):
         shared_game = LocalTransport(Path(config.local_sync_root) / game.game_id)
     else:
         remote_root = posixpath.join(str(paths["sftp_sync_root"]), game.game_id)
-        shared_game = SftpTransport(sftp_client, remote_root)
+        settings = config.section("sftp")
+        shared_game = SftpTransport(sftp_client, remote_root,
+                                    scan_channels=int(settings.get("scan_channels", 1)),
+                                    scan_timeout=float(settings.get("scan_timeout_seconds", 30)))
     return local_game, shared_game
 
 

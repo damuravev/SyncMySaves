@@ -137,7 +137,15 @@ def load_config(path: str | Path, device_path: str | Path | None = None) -> AppC
     if storage_mode == "sftp":
         if not str(paths.get("sftp_sync_root", "")).strip():
             raise ConfigError("paths.sftp_sync_root обязателен для storage.mode=sftp.")
-        _require_mapping(raw.get("sftp", {}), "sftp")
+        sftp = _require_mapping(raw.get("sftp", {}), "sftp")
+        if type(sftp.get("scan_channels", 1)) is not int or sftp.get("scan_channels", 1) not in (1, 2, 4, 8):
+            raise ConfigError("sftp.scan_channels должен быть 1, 2, 4 или 8.")
+        try:
+            scan_timeout = float(sftp.get("scan_timeout_seconds", 30))
+        except (TypeError, ValueError) as exc:
+            raise ConfigError("sftp.scan_timeout_seconds должен быть положительным числом.") from exc
+        if not 0 < scan_timeout < float("inf"):
+            raise ConfigError("sftp.scan_timeout_seconds должен быть положительным конечным числом.")
 
     return AppConfig(
         raw=raw,

@@ -13,10 +13,25 @@ from core.game_id import make_game_id
 
 if yaml is not None:
     from core.config import load_config
+    from core.errors import ConfigError
 
 
 @unittest.skipIf(yaml is None, "PyYAML не установлен в системном Python")
 class ConfigTests(unittest.TestCase):
+    def test_scan_options_are_optional_local_overrides_and_validated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config.yaml").write_text("paths: {sftp_sync_root: /saves}\ngames: {game: {windows: unused}}\n", encoding="utf-8")
+            device = root / "device.yaml"
+            for options in ("", "scan_channels: 4, scan_timeout_seconds: 15"):
+                device.write_text("runtime: {platform: windows}\nstorage: {mode: sftp}\nsftp: {" + options + "}\n")
+                load_config(root / "config.yaml")
+            for options in ("scan_channels: 3", "scan_channels: true", "scan_channels: 2.0",
+                            "scan_timeout_seconds: 0", "scan_timeout_seconds: .inf", "scan_timeout_seconds: .nan"):
+                device.write_text("runtime: {platform: windows}\nstorage: {mode: sftp}\nsftp: {" + options + "}\n")
+                with self.subTest(options=options), self.assertRaises(ConfigError):
+                    load_config(root / "config.yaml")
+
     def test_device_config_overrides_role_and_transport(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

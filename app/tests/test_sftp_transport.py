@@ -145,17 +145,21 @@ class ReorderedWriteServer(paramiko.SFTPServer):
 class CloseFailureServer(paramiko.SFTPServer):
     def _process(self, command, request, message):
         self.command = command
+        # These upload regression fixtures fail file CLOSE, not directory
+        # CLOSE during the preceding scan (which now correctly fails closed).
+        self.file_close = (command == paramiko.sftp.CMD_CLOSE and
+                           paramiko.Message(message.get_remainder()).get_binary() not in self.folder_table)
         super()._process(command, request, message)
 
     def _send_status(self, request, code, description=None):
-        if getattr(self, "command", None) == paramiko.sftp.CMD_CLOSE:
+        if getattr(self, "file_close", False):
             code = paramiko.SFTP_FAILURE
         return super()._send_status(request, code, description)
 
 
 class InvalidCloseResponseServer(CloseFailureServer):
     def _send_status(self, request, code, description=None):
-        if getattr(self, "command", None) == paramiko.sftp.CMD_CLOSE:
+        if getattr(self, "file_close", False):
             return self._response(request, paramiko.sftp.CMD_DATA, b"invalid close reply")
         return super()._send_status(request, code, description)
 

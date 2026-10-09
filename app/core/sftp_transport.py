@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import posixpath
 import stat
-from contextlib import contextmanager
+import threading
+import time
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import closing, contextmanager
 from typing import Any
 
 import paramiko
@@ -15,9 +19,16 @@ from .transport import Transport
 
 
 class SftpTransport(Transport):
-    def __init__(self, sftp: Any, root: str):
+    def __init__(self, sftp: Any, root: str, scan_channels: int = 1, scan_timeout: float = 30):
+        if type(scan_channels) is not int or scan_channels not in (1, 2, 4, 8):
+            raise ValueError("scan_channels должен быть 1, 2, 4 или 8")
+        if not 0 < scan_timeout < float("inf"):
+            raise ValueError("scan_timeout должен быть положительным конечным числом")
         self.sftp = sftp
         self.root = root.rstrip("/") or "/"
+        self.scan_channels = scan_channels
+        self.scan_timeout = scan_timeout
+        self.last_scan_directories: set[str] = set()
         self._directories: set[str] = set()
 
     def _path(self, relative_path: str) -> str:
@@ -27,39 +38,160 @@ class SftpTransport(Transport):
     def scan_with_progress(self, callback: ScanCallback, subdir: str = "") -> dict[str, FileInfo]:
         return self.scan(subdir, progress_callback=callback)
 
-    def scan(self, subdir: str = "", progress_callback: ScanCallback | None = None) -> dict[str, FileInfo]:
+    def _open_scan_client(self):
+        """Open a bounded, scan-only channel on the existing SSH connection."""
+        ssh = self.sftp.get_channel().get_transport()
+        channel = ssh.open_session(window_size=8 * 1024 * 1024, timeout=self.scan_timeout)
+        # settimeout alone does not bound Paramiko's subsystem acknowledgement.
+        watchdog = threading.Timer(self.scan_timeout, channel.close)
+        watchdog.name = "sftp-scan-open-timeout"
+        try:
+            channel.settimeout(self.scan_timeout)
+            watchdog.start()
+            channel.invoke_subsystem("sftp")
+            return paramiko.SFTPClient(channel)
+        except BaseException:
+            channel.close()
+            raise
+        finally:
+            watchdog.cancel()
+            if watchdog.ident is not None:
+                watchdog.join()
+
+    def _entries(self, client, path):
+        if isinstance(client, paramiko.SFTPClient):
+            channel = client.get_channel()
+            watchdog = threading.Timer(self.scan_timeout, channel.close)
+            watchdog.name = "sftp-scan-directory-timeout"
+            watchdog.start()
+            try:
+                yield from client.listdir_iter(path, read_aheads=8)
+                if channel.closed or channel.eof_received or not channel.get_transport().is_active():
+                    raise EOFError("SFTP-канал закрыт при обходе")
+            finally:
+                watchdog.cancel()
+                watchdog.join()
+        else:
+            yield from client.listdir_attr(path)
+
+    def _list_directory(self, client, path):
+        with closing(self._entries(client, path)) as entries:
+            return list(entries)
+
+    def scan(self, subdir: str = "", progress_callback: ScanCallback | None = None,
+             *, cancel_event: threading.Event | None = None) -> dict[str, FileInfo]:
         base = self._path(subdir)
         result: dict[str, FileInfo] = {}
+        self.last_scan_directories = set()
         progress = ScanProgress(progress_callback)
-        pending = [(base, "")]
-        while pending:
-            remote_dir, prefix = pending.pop()
-            # Publish the directory before waiting for its network response.
-            progress.directory_started(prefix, force=True)
+        directories: set[str] = set()
+        clients = [self.sftp]
+        executor = None
+        channel = self.sftp.get_channel() if isinstance(self.sftp, paramiko.SFTPClient) else None
+        old_timeout = channel.gettimeout() if channel is not None else None
+        succeeded = False
+
+        def check_cancelled():
+            if cancel_event is not None and cancel_event.is_set():
+                raise TransportError("Сканирование SFTP отменено")
+
+        def consume(remote_dir, prefix, entries):
             children = []
-            try:
-                if isinstance(self.sftp, paramiko.SFTPClient):
-                    entries = self.sftp.listdir_iter(remote_dir, read_aheads=8)
-                else:
-                    entries = self.sftp.listdir_attr(remote_dir)
-                # Fully drain this listing before opening a child directory:
-                # Paramiko's iterator reads packets from the shared channel.
-                for entry in entries:
-                    child = posixpath.join(remote_dir, entry.filename)
-                    rel = posixpath.join(prefix, entry.filename) if prefix else entry.filename
-                    if stat.S_ISDIR(entry.st_mode):
-                        children.append((child, rel))
-                        progress.directory_found()
-                    elif stat.S_ISREG(entry.st_mode):
-                        result[rel] = FileInfo(rel, int(entry.st_size), float(entry.st_mtime))
-                        progress.file_found()
-                self._directories.add(remote_dir)
-            except FileNotFoundError:
-                pass
+            names = set()
+            for entry in entries:
+                check_cancelled()
+                name = entry.filename
+                if not name or name in (".", "..") or "/" in name or "\\" in name:
+                    raise TransportError(f"Некорректное SFTP-имя в папке {remote_dir!r}")
+                if name in names:
+                    raise TransportError(f"Повторное SFTP-имя в папке {remote_dir!r}: {name!r}")
+                names.add(name)
+                child = posixpath.join(remote_dir, name)
+                rel = posixpath.join(prefix, name) if prefix else name
+                if stat.S_ISDIR(entry.st_mode):
+                    children.append((child, rel))
+                    progress.directory_found()
+                elif stat.S_ISREG(entry.st_mode):
+                    if rel in result:
+                        raise TransportError(f"Повторный путь в SFTP-обходе: {rel!r}")
+                    result[rel] = FileInfo(rel, int(entry.st_size), float(entry.st_mtime))
+                    progress.file_found()
+                # Symlinks are never followed, including directory links.
+            directories.add(remote_dir)
+            self.last_scan_directories.add(prefix)
             progress.directory_done()
-            pending.extend(reversed(children))
-        progress.finish()
-        return result
+            return children
+
+        try:
+            check_cancelled()
+            if channel is not None:
+                channel.settimeout(self.scan_timeout)
+            if self.scan_channels == 1:
+                pending = [(base, "")]
+                while pending:
+                    check_cancelled()
+                    remote_dir, prefix = pending.pop()
+                    progress.directory_started(prefix)
+                    with closing(self._entries(self.sftp, remote_dir)) as entries:
+                        children = consume(remote_dir, prefix, entries)
+                    pending.extend(reversed(children))
+            else:
+                for _ in range(self.scan_channels - 1):
+                    check_cancelled()
+                    clients.append(self._open_scan_client())
+                executor = ThreadPoolExecutor(max_workers=self.scan_channels, thread_name_prefix="sftp-scan")
+                # Only the coordinator owns the queue, results and progress.
+                # Each client has at most one outstanding directory listing.
+                pending = deque([(base, "")])
+                idle = deque(clients)
+                active = {}
+                discovered = {base}
+                while pending or active:
+                    check_cancelled()
+                    while pending and idle:
+                        remote_dir, prefix = pending.popleft()
+                        client = idle.popleft()
+                        progress.directory_started(prefix)
+                        future = executor.submit(self._list_directory, client, remote_dir)
+                        active[future] = (client, remote_dir, prefix, time.monotonic())
+                    ready, _ = wait(active, timeout=0.05, return_when=FIRST_COMPLETED)
+                    for future in ready:
+                        client, remote_dir, prefix, _ = active.pop(future)
+                        progress.directory_started(prefix)
+                        for child in consume(remote_dir, prefix, future.result()):
+                            if child[0] in discovered:
+                                raise TransportError(f"Повторная папка в SFTP-обходе: {child[0]!r}")
+                            discovered.add(child[0])
+                            pending.append(child)
+                        idle.append(client)
+                    if any(not future.done() and time.monotonic() - task[3] >= self.scan_timeout
+                           for future, task in active.items()):
+                        raise TimeoutError("Таймаут чтения удалённой папки")
+                # Empty pending alone is insufficient: in-flight listings can
+                # discover children. Both queues must be empty to finish.
+            check_cancelled()
+            progress.finish()
+            self._directories.update(directories)
+            succeeded = True
+            return result
+        except BaseException as exc:
+            self.last_scan_directories = set()
+            progress.fail(f"Ошибка SFTP-сканирования: {type(exc).__name__}; синхронизация игры отменена")
+            if not isinstance(exc, Exception):
+                raise
+            raise TransportError(f"Не удалось полностью просканировать SFTP {base!r}: {exc}") from exc
+        finally:
+            # Closing channels interrupts blocked reads before joining workers.
+            # A failed primary listing may leave unread packets: never reuse it.
+            for client in clients[1:] if succeeded else clients:
+                try:
+                    client.close()
+                except Exception:
+                    pass
+            if executor is not None:
+                executor.shutdown(wait=True, cancel_futures=True)
+            if channel is not None and succeeded:
+                channel.settimeout(old_timeout)
 
     def file_info(self, relative_path: str) -> FileInfo | None:
         try:

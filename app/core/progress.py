@@ -62,6 +62,15 @@ class ScanProgress:
     def finish(self) -> None:
         self.report(force=True, complete=True)
 
+    def fail(self, message: str) -> None:
+        if self.callback is not None:
+            self.callback({
+                "scan_path": self.path, "scan_entry_type": "directory", "scan_files_found": self.files,
+                "scan_directories_found": self.directories_found, "scan_directories_done": self.directories_done,
+                "scan_started_at": self.started, "scan_complete": False,
+                "scan_error": True, "message": message,
+            })
+
 
 SPEED_WINDOW_SECONDS = 5.0
 

@@ -53,6 +53,7 @@ class SyncEngine:
         started = time.monotonic()
         last_logged = None
         last_logged_kind = None
+        latest = {}
         message = "Сканирование файлов…" if stage == "initial" else "Проверка итогового списка файлов…"
 
         def report(event):
@@ -65,6 +66,7 @@ class SyncEngine:
                 "direction": f"Сканирование: {side}", "path": event.get("scan_path", ""),
                 "message": event.get("message", message),
             }
+            latest.update(payload)
             self.progress_callback(payload)
             kind = "Файл" if event.get("scan_entry_type") == "file" else "Папка"
             if last_logged is None or now - last_logged >= 1 or event.get("scan_complete") or kind != last_logged_kind:
@@ -76,7 +78,20 @@ class SyncEngine:
                 last_logged = now
                 last_logged_kind = kind
 
-        return transport.scan(progress_callback=report)
+        try:
+            result = transport.scan(progress_callback=report)
+        except Exception:
+            self.logger.exception("[%s] Ошибка полного обхода %s (%s); синхронизация игры остановлена",
+                                  game, side, stage)
+            self.progress_callback({**latest, "phase": "scan", "game": game, "scan_side": side,
+                                    "scan_stage": stage, "scan_complete": False, "scan_error": True,
+                                    "scan_elapsed_seconds": time.monotonic() - started,
+                                    "message": "Ошибка полного сканирования; синхронизация игры остановлена"})
+            raise
+        self.logger.info("[%s] %s %s: полный обход за %.2f с", game,
+                         "Сканирование" if stage == "initial" else "Итоговый обход", side,
+                         time.monotonic() - started)
+        return result
 
     def sync_game(self, game_id: str, game_name: str, left: Transport, right: Transport,
                   previous_paths: set[str] | None = None, delete_missing_files: bool = False,
@@ -279,8 +294,13 @@ class SyncEngine:
                                     "message": "Файл обработан"})
 
         if not self.dry_run and stats.failed == 0 and (stats.copied or stats.deleted):
-            stats.final_paths = {p for p in set(self._scan(left, game_name, left_name, 1, "final")) |
-                                 set(self._scan(right, game_name, right_name, 2, "final")) if eligible(p)}
+            try:
+                stats.final_paths = {p for p in set(self._scan(left, game_name, left_name, 1, "final")) |
+                                     set(self._scan(right, game_name, right_name, 2, "final")) if eligible(p)}
+            except Exception:
+                stats.failed += 1
+                stats.final_paths = None
+                self.logger.exception("[%s] Итоговое сканирование не завершено; состояние файлов не сохранено", game_name)
         else:
             stats.final_paths = set(left_files) | set(right_files)
         return stats
