@@ -10,6 +10,7 @@ import paramiko
 from .errors import TransportError
 from .models import FileInfo
 from .progress import ScanCallback, ScanProgress
+from .sftp_upload import PipelinedUpload
 from .transport import Transport
 
 
@@ -91,19 +92,24 @@ class SftpTransport(Transport):
     def open_write(self, relative_path: str):
         self.make_parent_dirs(relative_path)
         with self.sftp.open(self._path(relative_path), "wb") as file:
-            # Like Paramiko putfo(), send WRITE requests without waiting for
-            # each response. Drain outstanding replies before the caller
-            # verifies or publishes the temporary file.
+            if isinstance(file, paramiko.SFTPFile):
+                upload = PipelinedUpload(file)
+                try:
+                    yield upload
+                except BaseException:
+                    try:
+                        upload.close()
+                    except Exception:
+                        pass  # Preserve the original read/write/cancellation error.
+                    raise
+                else:
+                    upload.close()
+                return
+            # Alternate transports/test doubles retain the ordinary file API.
             set_pipelined = getattr(file, "set_pipelined", None)
             if callable(set_pipelined):
                 set_pipelined(True)
             yield file
-            if isinstance(file, paramiko.SFTPFile):
-                # Paramiko 3/4 register WRITE replies without a file owner;
-                # close() can discard their errors. Drain pending requests
-                # explicitly so failures never publish an incomplete file.
-                while file._reqs:
-                    self.sftp._read_response(file._reqs.popleft())
 
     def make_parent_dirs(self, relative_path: str) -> None:
         directory = posixpath.dirname(self._path(relative_path))
@@ -130,15 +136,10 @@ class SftpTransport(Transport):
         self.make_parent_dirs(target_relative)
         try:
             self.sftp.posix_rename(source, target)
-        except Exception:
-            try:
-                self.sftp.remove(target)
-            except FileNotFoundError:
-                pass
-            try:
-                self.sftp.rename(source, target)
-            except Exception as exc:
-                raise TransportError(f"Не удалось заменить удаленный файл {target}: {exc}") from exc
+        except Exception as exc:
+            # Standard SFTP v3 rename cannot atomically overwrite an existing
+            # file. Fail closed if the server lacks posix-rename or rejects it.
+            raise TransportError(f"Не удалось атомарно заменить удаленный файл {target}: {exc}") from exc
 
     def remove(self, relative_path: str) -> None:
         try:

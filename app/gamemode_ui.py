@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pygame
 from core.layout import ROOT
-from core.progress import scan_summary
+from core.progress import current_speed_bps, scan_summary
 
 
 BASE_WIDTH, BASE_HEIGHT = 960, 600
@@ -175,7 +175,8 @@ def main() -> int:
             game_count = int(progress.get("game_count", 0))
             if game_index and game_count:
                 game_counter = f"Игра {game_index} из {game_count}"
-            speed = float(progress.get("speed_bps", 0))
+            speed = current_speed_bps(progress)
+            average_speed = float(progress.get("average_speed_bps", progress.get("speed_bps", 0)))
             operation = str(progress.get("message", "Идёт синхронизация…"))
             direction = str(progress.get("direction", "Подготовка…"))
             direction_line = f"Направление: {direction}"
@@ -186,7 +187,8 @@ def main() -> int:
             byte_progress = f"{format_bytes(done_bytes)} / {format_bytes(total_bytes)}" if total_bytes else "объём определяется"
             hint = (
                 f"Файлы {done}/{total} · "
-                f"Передано {byte_progress} · Скорость {format_bytes(speed)}/с"
+                f"Передано {byte_progress}\n"
+                f"Текущая скорость {format_bytes(speed)}/с · Средняя скорость {format_bytes(average_speed)}/с"
                 if game_count else "Не закрывайте приложение"
             )
             if progress.get("phase") == "scan":

@@ -307,22 +307,33 @@ class SyncEngine:
                 "source_name": source_name, "destination_name": destination_name,
                 "direction": f"{source_name} → {destination_name}", "message": "Передача файла…",
             })
-            with source.open_read(path) as src, destination.open_write(temp_path) as dst:
-                while chunk := src.read(1024 * 1024):
-                    dst.write(chunk)
-                    if digest is not None:
-                        digest.update(chunk)
-                    file_done += len(chunk)
-                    self.progress_callback({
-                        "phase": "copy", "transfer_active": True, "game": game_name, "path": path,
-                        "files_done": files_done, "files_total": files_total,
-                        "file_bytes_done": file_done, "file_bytes_total": file_total,
-                        "game_bytes_done": game_bytes_done + file_done,
-                        "game_bytes_total": game_bytes_total, "bytes_delta": len(chunk),
-                        "source_name": source_name, "destination_name": destination_name,
-                        "direction": f"{source_name} → {destination_name}",
-                        "message": "Передача файла…",
-                    })
+            try:
+                with source.open_read(path) as src, destination.open_write(temp_path) as dst:
+                    while chunk := src.read(1024 * 1024):
+                        dst.write(chunk)
+                        if digest is not None:
+                            digest.update(chunk)
+                        file_done += len(chunk)
+                        self.progress_callback({
+                            "phase": "copy", "transfer_active": True, "game": game_name, "path": path,
+                            "files_done": files_done, "files_total": files_total,
+                            "file_bytes_done": file_done, "file_bytes_total": file_total,
+                            "game_bytes_done": game_bytes_done + file_done,
+                            "game_bytes_total": game_bytes_total, "bytes_delta": len(chunk),
+                            "source_name": source_name, "destination_name": destination_name,
+                            "direction": f"{source_name} → {destination_name}",
+                            "message": "Передача файла…",
+                        })
+            finally:
+                self.progress_callback({
+                    "phase": "copy", "transfer_active": False, "game": game_name, "path": path,
+                    "files_done": files_done, "files_total": files_total,
+                    "file_bytes_done": file_done, "file_bytes_total": file_total,
+                    "game_bytes_done": game_bytes_done + file_done, "game_bytes_total": game_bytes_total,
+                    "source_name": source_name, "destination_name": destination_name,
+                    "direction": f"{source_name} → {destination_name}",
+                    "message": "Передача завершена; обработка файла…",
+                })
             transfer_elapsed = max(time.monotonic() - transfer_started, 0.001)
             if action.source is not None and file_done != action.source.size:
                 raise IOError(f"Размер источника изменился во время передачи: {path}")
@@ -343,9 +354,13 @@ class SyncEngine:
                 destination.verify_hash(temp_path, digest.hexdigest())
                 self.logger.info("[%s] Проверка SHA256 %s: %.2f с", game_name, path,
                                  time.monotonic() - verify_started)
-            destination.replace(temp_path, path)
             if action.source is not None:
-                destination.set_mtime(path, action.source.mtime)
+                destination.set_mtime(temp_path, action.source.mtime)
+            destination.replace(temp_path, path)
         except Exception:
-            destination.remove(temp_path)
+            try:
+                destination.remove(temp_path)
+            except Exception:
+                self.logger.warning("[%s] Не удалось очистить временный файл %s", game_name,
+                                    temp_path, exc_info=True)
             raise
