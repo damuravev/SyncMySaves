@@ -215,6 +215,13 @@ cython_debug/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
 
+# Local SFTP investigation reports and upload profiles
+/sftp-benchmark*.json
+/sftp-diagnostic*.json
+/sftp-send-buffer*.json
+/sftp-profiles/
+*.pstats
+
 # Ruff stuff:
 .ruff_cache/
 

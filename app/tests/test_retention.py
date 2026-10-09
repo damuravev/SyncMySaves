@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import os
 import tempfile
 import time
@@ -28,6 +29,10 @@ class RetentionTests(unittest.TestCase):
         logger = patch("save_sync.setup_logging", return_value=Mock())
         logger.start()
         self.addCleanup(logger.stop)
+        self.console = io.StringIO()
+        stdout = patch("sys.stdout", self.console)
+        stdout.start()
+        self.addCleanup(stdout.stop)
 
     def version(self, days: int, prefix="config") -> Path:
         history = self.root / "history"

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import io
 import tempfile
 import unittest
 from pathlib import Path
+from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from add_game import main, ensure_filter_template
@@ -37,12 +39,15 @@ games:
         self.config.write_text(self.original, encoding="utf-8")
 
     def test_add_and_update_preserve_user_comments_and_quotes(self):
-        with patch("sys.argv", ["add_game", "--config", str(self.config), "--name", "New Game",
+        output = io.StringIO()
+        with redirect_stdout(output), patch("sys.argv", ["add_game", "--config", str(self.config), "--name", "New Game",
                                 "--windows", "C:\\Saves", "--steamos", ""]):
             self.assertEqual(main(), 0)
-        with patch("sys.argv", ["add_game", "--config", str(self.config), "--game-id", "old",
+        with redirect_stdout(output), patch("sys.argv", ["add_game", "--config", str(self.config), "--game-id", "old",
                                 "--windows", "C:\\Old"]):
             self.assertEqual(main(), 0)
+        self.assertIn("Игра добавлена: New Game", output.getvalue())
+        self.assertIn("Игра обновлена: Моя игра", output.getvalue())
         text = self.config.read_text(encoding="utf-8")
         for comment in ("# Мои подключения", "# host: test.example.org  # временный сервер",
                         "# рабочий сервер", "# оставить название", "# заполнить позже",

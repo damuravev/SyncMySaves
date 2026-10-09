@@ -160,7 +160,42 @@ class InvalidCloseResponseServer(CloseFailureServer):
         return super()._send_status(request, code, description)
 
 
+class DisconnectingWriteServer(paramiko.SFTPServer):
+    def _process(self, command, request, message):
+        if command == paramiko.sftp.CMD_WRITE:
+            self.writes = getattr(self, "writes", 0) + 1
+            if self.writes == 3:
+                self.sock.get_transport().close()
+                return
+        return super()._process(command, request, message)
+
+
 class SftpWriteTests(unittest.TestCase):
+    def test_ssh_disconnect_preserves_original_and_backup_and_retry_replaces_partial_temp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            local, remote = root / "local", root / "remote"
+            local.mkdir()
+            remote.mkdir()
+            content = b"new save" * (128 * 32768 // 8)
+            (local / "save.sav").write_bytes(content)
+            (remote / "save.sav").write_bytes(b"original")
+            os.utime(remote / "save.sav", (1, 1))
+            logger = Mock()
+            engine = SyncEngine(logger, False, 1, True, True, ".tmp", BackupManager(root / "backups"))
+            with sftp_session(remote, server_class=DisconnectingWriteServer) as sftp:
+                stats = engine.sync_game("game", "Game", LocalTransport(local), SftpTransport(sftp, "/"))
+            self.assertEqual((stats.copied, stats.failed), (0, 1))
+            self.assertEqual((remote / "save.sav").read_bytes(), b"original")
+            self.assertEqual(next((root / "backups").glob("*/game/storage/save.sav")).read_bytes(), b"original")
+            logger.warning.assert_called()  # Cleanup cannot reach the disconnected server.
+            self.assertTrue((remote / "save.sav.tmp").exists())
+            with sftp_session(remote) as sftp:
+                stats = engine.sync_game("game", "Game", LocalTransport(local), SftpTransport(sftp, "/"))
+            self.assertEqual((stats.copied, stats.failed), (1, 0))
+            self.assertEqual((remote / "save.sav").read_bytes(), content)
+            self.assertFalse((remote / "save.sav.tmp").exists())
+
     def test_sha256_detects_successfully_acknowledged_corrupt_upload(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
