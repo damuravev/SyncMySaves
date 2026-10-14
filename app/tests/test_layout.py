@@ -94,7 +94,7 @@ class LayoutTests(unittest.TestCase):
             (runtime / "python").write_text("#!/bin/sh\nexec " + shlex.quote(sys.executable) + ' "$@"\n', encoding="utf-8")
             (runtime / "python").chmod(0o755)
 
-    def launch(self, script, *arguments):
+    def launch(self, script, *arguments, extra_env=None):
         if os.name == "nt" and script.suffix == ".bat":
             # cmd /s /c needs an outer pair of quotes around the entire command,
             # in addition to quotes on the script path and individual args.
@@ -108,7 +108,52 @@ class LayoutTests(unittest.TestCase):
         return subprocess.run(command, cwd=script.parent.anchor, input="\n", capture_output=True,
                               encoding="utf-8", timeout=30,
                               env={**os.environ, "SAVESYNC_TERMINAL": "1",
-                                   "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
+                                   "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+                                   **(extra_env or {})})
+
+    def test_installers_work_from_another_directory_preserve_settings_and_stop_on_failure(self):
+        with tempfile.TemporaryDirectory(prefix="save sync installer ") as tmp:
+            root = Path(tmp).resolve()
+            shutil.copytree(ROOT / "app", root / "app", ignore=shutil.ignore_patterns(".venv", "__pycache__"))
+            names = ("install.bat", "run.bat", "run_ui.vbs", "add_game.bat") if os.name == "nt" else (
+                "install.sh", "run.sh", "run_ui.sh", "add_game.sh")
+            for name in names:
+                shutil.copy2(ROOT / name, root / name)
+            self.prepare_runtime(root)
+            # Replace only pip's network operations. Exercise the real installer,
+            # setup script and templates using the temporary project runtime.
+            pip = root / "pip"
+            pip.mkdir()
+            (pip / "__init__.py").write_text("", encoding="utf-8")
+            (pip / "__main__.py").write_text(
+                "import json, sys\nfrom pathlib import Path\n"
+                "root = Path(__file__).resolve().parent.parent\n"
+                "with (root / 'pip-commands.jsonl').open('a', encoding='utf-8') as log:\n"
+                "    log.write(json.dumps([str(Path.cwd()), *sys.argv[1:]]) + '\\n')\n"
+                "if sys.argv[1:3] == ['show', 'pygame']: sys.exit(1)\n"
+                "sys.exit(23 if (root / 'pip-failure').exists() else 0)\n", encoding="utf-8")
+            installer = root / names[0]
+            env = {"PYTHONPATH": str(root)}
+            platform = "windows" if os.name == "nt" else "steamos"
+            result = self.launch(installer, extra_env=env)
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            device = root / "config/device.yaml"
+            self.assertEqual(yaml.safe_load(device.read_text(encoding="utf-8"))["runtime"]["platform"], platform)
+            common = root / "config/config.yaml"
+            common.write_text("# Keep user config\ngames: {}\n", encoding="utf-8")
+            before = common.read_bytes(), device.read_bytes()
+            result = self.launch(installer, extra_env=env)
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertEqual((common.read_bytes(), device.read_bytes()), before)
+            commands = [json.loads(line) for line in (root / "pip-commands.jsonl").read_text().splitlines()]
+            self.assertTrue(all(command[0] == str(root) for command in commands))
+            self.assertIn([str(root), "install", "-r", "app/requirements.txt" if os.name != "nt" else
+                           "app\\requirements.txt"], commands)
+            (root / "pip-failure").touch()
+            result = self.launch(installer, extra_env=env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn("Installation completed successfully", result.stdout)
+            self.assertEqual((common.read_bytes(), device.read_bytes()), before)
 
     def test_migration_preserves_configs_state_and_old_backup(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -152,14 +197,16 @@ class LayoutTests(unittest.TestCase):
     def test_launchers_work_from_another_directory_and_with_spaces(self):
         with tempfile.TemporaryDirectory(prefix="save sync ") as tmp:
             root = Path(tmp).resolve()
-            shutil.copytree(ROOT / "app", root / "app", ignore=shutil.ignore_patterns(".venv", "__pycache__", "legacy_pycache"))
+            shutil.copytree(ROOT / "app", root / "app", ignore=shutil.ignore_patterns(".venv", "__pycache__"))
             names = ("run.bat", "run_ui.vbs", "add_game.bat") if os.name == "nt" else ("run.sh", "run_ui.sh", "add_game.sh")
             for name in names:
                 shutil.copy2(ROOT / name, root / name)
             self.prepare_runtime(root)
             suffix = ".bat" if os.name == "nt" else ".sh"
-            for script in (root / ("run" + suffix), root / ("add_game" + suffix), root / ("app/launchers/sync_config" + suffix)):
-                result = self.launch(script, "--help")
+            for name, arguments in (("run" + suffix, ["--help"]),
+                                    ("add_game" + suffix, ["--help"]),
+                                    ("run" + suffix, ["--config-sync-only", "--help"])):
+                result = self.launch(root / name, *arguments)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("--config", result.stdout)
             # Exercise default paths and legacy migration through the actual launcher.
@@ -185,6 +232,22 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((root / "config/config.yaml").read_bytes(), original)
             self.assertTrue((root / "config/device.yaml").exists())
+            # Config-only synchronization uses the public console entrypoint.
+            # A dry run must not sync game files or change either config copy.
+            common = root / "config/config.yaml"
+            (root / "config/device.yaml").write_text(
+                "runtime: {platform: windows}\nstorage: {mode: local}\n"
+                "paths: {local_sync_root: shared}\n", encoding="utf-8")
+            text = common.read_text(encoding="utf-8")
+            common.write_text(text + "\nconfig_sync: {enabled: true}\n", encoding="utf-8")
+            before = common.read_bytes()
+            (root / "saves/save.sav").write_bytes(b"changed save")
+            result = self.launch(root / ("run" + suffix), "--config-sync-only", "--dry-run")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("будет отправлен", result.stdout)
+            self.assertEqual(common.read_bytes(), before)
+            self.assertFalse((root / "shared/.savesync/config.yaml").exists())
+            self.assertEqual((root / "shared/game/save.sav").read_bytes(), b"test save")
 
     def test_only_explicit_ui_launcher_selects_the_graphical_entrypoint(self):
         with tempfile.TemporaryDirectory(prefix="save sync ") as tmp:

@@ -7,7 +7,7 @@ from pathlib import Path
 try:
     from ruamel.yaml.error import YAMLError
 except ModuleNotFoundError:
-    raise SystemExit("Нужна новая зависимость для сохранения комментариев. Запустите install.bat или install.sh в основной папке.")
+    raise SystemExit("Не установлены зависимости SaveSync. Запустите install.bat или install.sh в основной папке.")
 
 from core.yaml_edit import read_yaml, save_config
 from core.layout import prepare_layout

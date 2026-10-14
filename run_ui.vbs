@@ -4,7 +4,6 @@ Set fso = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
 root = fso.GetParentFolderName(WScript.ScriptFullName)
 pythonw = fso.BuildPath(root, "app\.venv\Scripts\pythonw.exe")
-If Not fso.FileExists(pythonw) Then pythonw = fso.BuildPath(root, ".venv\Scripts\pythonw.exe")
 If Not fso.FileExists(pythonw) Then
     MsgBox "Run install.bat in the main folder first.", 16, "SaveSync"
     WScript.Quit 1
