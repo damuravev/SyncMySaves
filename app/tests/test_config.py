@@ -69,7 +69,7 @@ class ConfigTests(unittest.TestCase):
                 encoding="utf-8",
             )
             config = load_config(root / "config.yaml")
-            self.assertEqual(config.games[0].steamos_path, "")
+            self.assertEqual(config.games[0].local_path, 'C:\\\\Saves')
 
 
 

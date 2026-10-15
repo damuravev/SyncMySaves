@@ -2,4 +2,4 @@
 # Установить SaveSync.
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-exec bash "$root/app/installers/steamos.sh" "$@"
+exec bash "$root/app/installers/unix.sh" "$@"

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from copy import deepcopy
 from pathlib import Path
 
 try:
@@ -14,6 +15,9 @@ from core.layout import prepare_layout
 
 from core.game_id import make_game_id
 
+PLATFORMS = ("windows", "linux", "steamos", "macos")
+PLATFORM_NAMES = {"windows": "Windows", "linux": "Linux", "steamos": "SteamOS", "macos": "macOS"}
+
 
 def unique_id(base: str, games: dict) -> str:
     if base not in games:
@@ -25,52 +29,60 @@ def unique_id(base: str, games: dict) -> str:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Добавить игру в config.yaml")
+    parser = argparse.ArgumentParser(description="Подключить игру и выбрать путь к сохранениям на этом устройстве")
     parser.add_argument("--config", default=None)
     parser.add_argument("--device-config", default=None)
-    parser.add_argument("--game-id", help="Дополнить существующую игру по ID")
+    parser.add_argument("--game-id", help="Подключить или изменить существующую игру по ID")
     parser.add_argument("--name")
-    parser.add_argument("--windows")
-    parser.add_argument("--steamos")
+    parser.add_argument("--path", help="Путь к сохранениям на этом устройстве")
+    parser.add_argument("--disable", action="store_true", help="Отключить игру только на этом устройстве")
+    parser.add_argument("--private-path", action="store_true", help="Не добавлять локальный путь в общие подсказки")
+    for platform in PLATFORMS:
+        parser.add_argument(f"--{platform}", help=f"Добавить общую подсказку пути для {PLATFORM_NAMES[platform]}")
     return parser.parse_args()
+
+
+def device_config_path(config_path: Path, device_argument: str | None) -> Path:
+    if device_argument is None:
+        return config_path.with_name("device.yaml")
+    path = Path(device_argument).expanduser()
+    return path if path.is_absolute() else config_path.parent / path
 
 
 def detect_platform(data: dict, config_path: Path, device_argument: str | None) -> str | None:
     runtime = data.get("runtime", {}) or {}
     platform = str(runtime.get("platform", "")).strip().lower() if isinstance(runtime, dict) else ""
-    device_path = Path(device_argument).expanduser() if device_argument else config_path.with_name("device.yaml")
-    if not device_path.is_absolute():
-        device_path = config_path.parent / device_path
+    device_path = device_config_path(config_path, device_argument)
     device = read_yaml(device_path)
     device_runtime = device.get("runtime", {}) or {}
     if isinstance(device_runtime, dict) and device_runtime.get("platform"):
         platform = str(device_runtime["platform"]).strip().lower()
-    return platform if platform in {"windows", "steamos"} else None
+    return platform if platform in PLATFORMS else None
 
 
-def incomplete_games(games: dict, platform: str | None) -> list[tuple[str, dict]]:
-    result: list[tuple[str, dict]] = []
-    for game_id, item in games.items():
-        if not isinstance(item, dict):
-            continue
-        if platform:
-            other = "steamos" if platform == "windows" else "windows"
-            if not str(item.get(platform, "")).strip() and str(item.get(other, "")).strip():
-                result.append((str(game_id), item))
-        elif bool(str(item.get("windows", "")).strip()) != bool(str(item.get("steamos", "")).strip()):
-            result.append((str(game_id), item))
-    return result
+def path_suggestions(item: dict, platform: str) -> list[str]:
+    templates = item.get("path_templates", {})
+    values = templates.get(platform, []) if isinstance(templates, dict) else []
+    if not isinstance(values, list):
+        values = []
+    result = [value.strip() for value in values if isinstance(value, str) and value.strip()]
+    legacy = item.get(platform)
+    if isinstance(legacy, str) and legacy.strip():
+        result.append(legacy.strip())
+    return list(dict.fromkeys(result))
 
 
-def choose_existing(candidates: list[tuple[str, dict]], platform: str | None) -> str | None:
+def choose_existing(candidates: list[tuple[str, dict]], platform: str, local_games: dict) -> str | None:
     if not candidates:
         return None
-    label = "Windows" if platform == "windows" else "SteamOS" if platform == "steamos" else "второй платформы"
-    print(f"\nНайдены игры без пути для {label}:")
+    print(f"\nИгры из общего каталога. Это устройство: {PLATFORM_NAMES[platform]}.")
     for index, (game_id, item) in enumerate(candidates, 1):
-        print(f"  {index}. {item.get('name', game_id)} ({game_id})")
+        local = local_games.get(game_id, {})
+        connected = isinstance(local, dict) and local.get("enabled", True) and str(local.get("path", "")).strip()
+        status = "подключена; можно изменить путь" if connected else "не подключена"
+        print(f"  {index}. {item.get('name', game_id)} ({game_id}) — {status}")
     print("  0. Добавить новую игру")
-    choice = input("Выберите игру для дополнения [1]: ").strip() or "1"
+    choice = input("Выберите игру для этого устройства [1]: ").strip() or "1"
     if choice == "0":
         return None
     try:
@@ -78,6 +90,48 @@ def choose_existing(candidates: list[tuple[str, dict]], platform: str | None) ->
         return candidates[index][0] if 0 <= index < len(candidates) else ""
     except ValueError:
         return ""
+
+
+def migrate_local_games(device: dict, games: dict, platform: str) -> dict:
+    """Preserve the old implicit subscriptions when first adding explicit local ones."""
+    if "games" not in device:
+        device["games"] = {
+            str(game_id): {"path": item[platform].strip(), "enabled": bool(item.get("enabled", True))}
+            for game_id, item in games.items()
+            if isinstance(item, dict) and isinstance(item.get(platform), str) and item[platform].strip()
+        }
+    local_games = device["games"]
+    if not isinstance(local_games, dict):
+        raise ValueError("Раздел games в device.yaml должен быть YAML-объектом.")
+    return local_games
+
+
+def choose_path(item: dict, platform: str, local: dict) -> str:
+    suggestions = path_suggestions(item, platform)
+    current = str(local.get("path", "")).strip()
+    default = current or (suggestions[0] if suggestions else "")
+    if suggestions:
+        print(f"Готовые пути для {PLATFORM_NAMES[platform]} из общего каталога:")
+        for index, value in enumerate(suggestions, 1):
+            print(f"  {index}. {value}")
+        print("Введите номер готового пути или свой путь.")
+    prompt = f"Путь к сохранениям на этом устройстве [{default}]: " if default else "Путь к сохранениям на этом устройстве: "
+    value = input(prompt).strip()
+    if value.isdecimal() and 1 <= int(value) <= len(suggestions):
+        return suggestions[int(value) - 1]
+    return value or default
+
+
+def add_path_hint(item: dict, platform: str, path: str) -> None:
+    if not path or path in path_suggestions(item, platform):
+        return
+    templates = item.setdefault("path_templates", {})
+    if not isinstance(templates, dict):
+        raise ValueError("Раздел path_templates должен быть YAML-объектом.")
+    values = templates.setdefault(platform, [])
+    if not isinstance(values, list):
+        raise ValueError(f"path_templates.{platform} должен быть списком путей.")
+    values.append(path)
 
 
 def ensure_filter_template(item: dict) -> None:
@@ -119,13 +173,25 @@ def main() -> int:
         return 1
     try:
         platform = detect_platform(data, config_path, args.device_config)
+        device_path = device_config_path(config_path, args.device_config)
+        device = read_yaml(device_path)
+        original_device = deepcopy(device)
+        if platform is None:
+            raise ValueError("Укажите runtime.platform в локальном device.yaml: windows, linux, steamos или macos.")
+        runtime = device.setdefault("runtime", {})
+        if not isinstance(runtime, dict):
+            raise ValueError("Раздел runtime в device.yaml должен быть YAML-объектом.")
+        runtime["platform"] = platform
+        local_games = migrate_local_games(device, games, platform)
     except (OSError, ValueError, YAMLError) as exc:
         print(f"Не удалось прочитать device.yaml: {exc}", file=sys.stderr)
         return 1
 
+    original_data = deepcopy(data)
     selected_id = args.game_id
     if selected_id is None and args.name is None:
-        selected_id = choose_existing(incomplete_games(games, platform), platform)
+        selected_id = choose_existing([(str(key), item) for key, item in games.items() if isinstance(item, dict)],
+                                      platform, local_games)
         if selected_id == "":
             print("Некорректный номер игры.", file=sys.stderr)
             return 1
@@ -135,38 +201,62 @@ def main() -> int:
         if not isinstance(item, dict):
             print(f"Игра с ID '{selected_id}' не найдена.", file=sys.stderr)
             return 1
-        fields = (platform,) if platform else tuple(key for key in ("windows", "steamos") if not str(item.get(key, "")).strip())
-        for field in fields:
-            if field is None or str(item.get(field, "")).strip():
-                continue
-            supplied = args.windows if field == "windows" else args.steamos
-            label = "Windows" if field == "windows" else "SteamOS"
-            value = (supplied if supplied is not None else input(f"Путь к сохранениям в {label}: ")).strip()
-            if not value:
-                print(f"Путь для {label} не заполнен; конфиг не изменён.", file=sys.stderr)
-                return 1
-            item[field] = value
-        ensure_filter_template(item)
-        save_config(config_path, data)
-        print(f"Игра обновлена: {item.get('name', selected_id)} (ID: {selected_id})")
-        return 0
+        created = False
+    else:
+        if args.disable:
+            print("Для отключения выберите существующую игру или укажите --game-id.", file=sys.stderr)
+            return 1
+        name = (args.name if args.name is not None else input("Название игры: ")).strip()
+        if not name:
+            print("Название игры обязательно.", file=sys.stderr)
+            return 1
+        selected_id = unique_id(make_game_id(name), games)
+        item = {"name": name, "enabled": True, "path_templates": {}}
+        games[selected_id] = item
+        created = True
 
-    name = (args.name or input("Название игры: ")).strip()
-    windows = (args.windows if args.windows is not None else input("Путь к сохранениям в Windows (можно оставить пустым): ")).strip()
-    steamos = (args.steamos if args.steamos is not None else input("Путь к сохранениям в SteamOS (можно оставить пустым): ")).strip()
-    if not name:
-        print("Название игры обязательно.", file=sys.stderr)
+    local = local_games.setdefault(selected_id, {})
+    if not isinstance(local, dict):
+        print(f"Раздел games.{selected_id} в device.yaml должен быть YAML-объектом.", file=sys.stderr)
         return 1
-    if not windows and not steamos:
-        print("Нужно указать путь хотя бы для одной платформы.", file=sys.stderr)
+    if args.disable:
+        local["enabled"] = False
+    else:
+        supplied = args.path if args.path is not None else getattr(args, platform)
+        value = supplied.strip() if supplied is not None else choose_path(item, platform, local)
+        if not value:
+            print("Путь не заполнен; конфиги не изменены.", file=sys.stderr)
+            return 1
+        local["path"] = value
+        local["enabled"] = True
+
+    try:
+        if not args.disable:
+            ensure_filter_template(item)
+            for hint_platform in PLATFORMS:
+                hint = getattr(args, hint_platform)
+                private_local_hint = args.private_path and hint_platform == platform and hint is not None and hint.strip() == local["path"]
+                if hint is not None and not private_local_hint:
+                    add_path_hint(item, hint_platform, hint.strip())
+            if not args.private_path:
+                add_path_hint(item, platform, local["path"])
+        if data != original_data:
+            save_config(config_path, data)
+        if device != original_device:
+            device_path.parent.mkdir(parents=True, exist_ok=True)
+            save_config(device_path, device, filter_hints=False)
+    except (OSError, ValueError, YAMLError) as exc:
+        print(f"Не удалось сохранить настройки: {exc}", file=sys.stderr)
         return 1
 
-    game_id = unique_id(make_game_id(name), games)
-    games[game_id] = {"name": name, "enabled": True, "windows": windows, "steamos": steamos}
-    ensure_filter_template(games[game_id])
-
-    save_config(config_path, data)
-    print(f"Игра добавлена: {name} (ID: {game_id})")
+    if args.disable:
+        print(f"Игра отключена на этом устройстве: {item.get('name', selected_id)} (ID: {selected_id})")
+    else:
+        action = "добавлена" if created else "обновлена"
+        print(f"Игра {action}: {item.get('name', selected_id)} (ID: {selected_id})")
+        print(f"Путь на этом устройстве: {local['path']}")
+        if not args.private_path:
+            print("Путь доступен как подсказка другим устройствам с той же ОС.")
     return 0
 
 

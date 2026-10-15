@@ -535,7 +535,7 @@ class ComparisonCacheScopeTests(unittest.TestCase):
                         "sftp": {"host": "server-a", "port": 22, "username": "user"}}
             config = SimpleNamespace(platform="windows", storage_mode="sftp",
                                      local_sync_root=str(root / "shared"), section=settings.__getitem__)
-            game = SimpleNamespace(game_id="bg3", windows_path=str(root / "saves"), steamos_path="")
+            game = SimpleNamespace(game_id="bg3", local_path=str(root / "saves"))
             original = create_comparison_cache(config, game, root).path
             for section, key, value in (("sftp", "host", "server-b"), ("sftp", "port", 2222),
                                          ("sftp", "username", "other"), ("paths", "sftp_sync_root", "/other")):
@@ -544,7 +544,7 @@ class ComparisonCacheScopeTests(unittest.TestCase):
                     settings[section][key] = value
                     self.assertNotEqual(create_comparison_cache(config, game, root).path, original)
                     settings[section][key] = old
-            game.windows_path = str(root / "other-saves")
+            game.local_path = str(root / "other-saves")
             self.assertNotEqual(create_comparison_cache(config, game, root).path, original)
             config.storage_mode = "local"
             local = create_comparison_cache(config, game, root).path

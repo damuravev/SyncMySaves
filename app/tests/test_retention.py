@@ -108,6 +108,7 @@ class RetentionTests(unittest.TestCase):
         self.assertTrue(recent.exists())
 
     def test_cli_config_only_rotates_backups_and_history_but_dry_run_preserves_them(self):
+        (self.root / "shared").mkdir()
         self.config.write_text(
             "runtime: {platform: windows}\nstorage: {mode: local}\n"
             f"paths: {{local_sync_root: '{self.root / 'shared'}'}}\nconfig_sync: {{enabled: true}}\n"

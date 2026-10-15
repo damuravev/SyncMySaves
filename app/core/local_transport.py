@@ -10,8 +10,13 @@ from .transport import Transport
 
 
 class LocalTransport(Transport):
-    def __init__(self, root: str | Path):
+    def __init__(self, root: str | Path, *, require_existing_root: bool = False):
         self.root = Path(root).expanduser()
+        self.require_existing_root = require_existing_root
+
+    def _check_root(self) -> None:
+        if self.require_existing_root and not self.root.is_dir():
+            raise FileNotFoundError(f"Папка недоступна: {self.root}")
 
     def _path(self, relative_path: str) -> Path:
         return self.root / Path(relative_path)
@@ -20,6 +25,7 @@ class LocalTransport(Transport):
         return self.scan(subdir, progress_callback=callback)
 
     def scan(self, subdir: str = "", progress_callback: ScanCallback | None = None) -> dict[str, FileInfo]:
+        self._check_root()
         base = self._path(subdir)
         progress = ScanProgress(progress_callback)
         if not base.exists():
@@ -63,6 +69,7 @@ class LocalTransport(Transport):
         return self._path(relative_path).open("rb")
 
     def open_write(self, relative_path: str):
+        self._check_root()
         self.make_parent_dirs(relative_path)
         return self._path(relative_path).open("wb")
 

@@ -43,6 +43,8 @@ class SyncEngine:
         names = {
             "Windows": "windows",
             "SteamOS": "steamos",
+            "Linux": "linux",
+            "macOS": "macos",
             "локальное хранилище": "local",
             "общее хранилище": "storage",
         }

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from core.backup import BackupManager
-from core.config import load_config, resolve_from_config
+from core.config import PLATFORMS, load_config, pin_legacy_device_settings, resolve_from_config
 from core.config_history import archive_legacy_config_backups, cleanup_config_history
 from core.config_sync import sync_common_config
 from core.errors import SaveSyncError, TransportError
@@ -20,11 +20,12 @@ from core.retention import backup_retention_days
 from core.sftp_client import connect_sftp
 from core.sync_engine import SyncEngine
 from core.state import StateStore
-from core.transport_factory import create_comparison_cache, create_game_transports, create_shared_transport
+from core.transport_factory import (create_comparison_cache, create_game_transports, create_shared_transport,
+                                    game_local_path, game_state_scope)
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Синхронизация сохранений Windows ↔ SteamOS")
+    parser = argparse.ArgumentParser(description="Синхронизация сохранений между устройствами через общее хранилище")
     parser.add_argument("--config", default=None, help="Путь к YAML-конфигу (по умолчанию config/config.yaml)")
     parser.add_argument("--device-config", default=None, help="Путь к локальному конфигу устройства (по умолчанию device.yaml рядом)")
     parser.add_argument("--dry-run", action="store_true", help="Только показать план без изменений")
@@ -93,7 +94,11 @@ def main() -> int:
 
     try:
         with SingleInstanceLock(lock_path):
+            if not (config.dry_run or args.dry_run):
+                config = pin_legacy_device_settings(config)
             logger.info("SaveSync стартовал. platform=%s storage=%s dry_run=%s", config.platform, config.storage_mode, config.dry_run or args.dry_run)
+            if config.storage_mode == "local" and not Path(config.local_sync_root).is_dir():
+                raise TransportError(f"Общая папка недоступна: {config.local_sync_root}. Проверьте подключение диска и путь в device.yaml.")
             if config.storage_mode == "sftp":
                 sftp_ssh, sftp_client = connect_sftp(config.section("sftp"), logger)
 
@@ -108,7 +113,7 @@ def main() -> int:
                 common_sftp = config.common_raw.get("sftp", {}) or {}
                 if isinstance(common_sftp, dict) and common_sftp.get("auth"):
                     raise SaveSyncError("Перенесите sftp.auth из общего config.yaml в локальный device.yaml перед включением config_sync.")
-                local_name = "Windows" if config.platform == "windows" else "SteamOS"
+                local_name = PLATFORMS[config.platform]
                 progress({
                     "phase": "config", "game": "Общий config.yaml",
                     "direction": f"{local_name} ↔ общее хранилище",
@@ -164,13 +169,29 @@ def main() -> int:
             )
 
             total_copied = total_failed = 0
-            for game_index, game in enumerate(config.games, 1):
-                progress.set_game(game_index, len(config.games))
+            skipped_games = len(config.skipped_games)
+            for game_id, reason in config.skipped_games:
+                logger.info("Игра %s пропущена: %s", game_id, reason)
+            available_games = []
+            for game in config.games:
+                if not game_local_path(config, game).is_dir():
+                    skipped_games += 1
+                    logger.warning("Игра %s пропущена: локальная папка отсутствует (%s). Создайте сохранение в игре или выберите путь через add_game.",
+                                   game.name, game.local_path)
+                    continue
+                available_games.append(game)
+            for game_index, game in enumerate(available_games, 1):
+                progress.set_game(game_index, len(available_games))
                 logger.info("Игра: %s (%s)", game.name, game.game_id)
                 left, right = create_game_transports(config, game, sftp_client)
                 try:
-                    previous_paths = state.load_paths(config.platform, game.game_id)
-                    local_name = "Windows" if config.platform == "windows" else "SteamOS"
+                    scope = game_state_scope(config, game)
+                    previous_paths = state.load_paths(scope, game.game_id)
+                    if config.storage_mode == "local" and previous_paths and not Path(config.local_sync_root, game.game_id).is_dir():
+                        logger.error("Игра %s: папка в общем хранилище недоступна; синхронизация остановлена без изменений.", game.name)
+                        total_failed += 1
+                        continue
+                    local_name = PLATFORMS[config.platform]
                     stats = engine.sync_game(
                         game.game_id, game.name, left, right,
                         previous_paths=previous_paths,
@@ -184,7 +205,7 @@ def main() -> int:
                     total_copied += stats.copied
                     total_failed += stats.failed
                     if stats.failed == 0 and not (config.dry_run or args.dry_run) and stats.final_paths is not None:
-                        state.save_paths(config.platform, game.game_id, stats.final_paths)
+                        state.save_paths(scope, game.game_id, stats.final_paths)
                 finally:
                     left.close()
                     # Общий SFTP-клиент закрывается ниже.
@@ -197,9 +218,12 @@ def main() -> int:
                 write_result(args.result_file, "warning", "Синхронизация завершена с ошибками", f"Ошибок: {total_failed}. Обновлено файлов: {total_copied}.")
                 return 2
 
-            notifications.send("success", "SaveSync", f"Синхронизация завершена. Обновлено файлов: {total_copied}")
-            logger.info("Синхронизация завершена. Обновлено файлов: %s", total_copied)
-            write_result(args.result_file, "success", "Синхронизация завершена", f"Обновлено файлов: {total_copied}.")
+            message = f"Обновлено файлов: {total_copied}. Пропущено игр: {skipped_games}."
+            if not available_games:
+                message += " Нет доступных игр на этом устройстве. Подключите игру через add_game или проверьте локальные пути."
+            notifications.send("success", "SaveSync", message)
+            logger.info("Синхронизация завершена. %s", message)
+            write_result(args.result_file, "success", "Синхронизация завершена", message)
             return 0
 
     except TransportError as exc:

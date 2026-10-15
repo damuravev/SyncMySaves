@@ -6,27 +6,11 @@
 # regex: регулярные выражения, например ['(^|/)backup-[0-9]+\.sav$'].
 # Фильтры действуют и на бэкапы: включайте все сопутствующие файлы сохранения.
 
-runtime:
-  dry_run: false
-  lock_file: .savesync.lock
-  state_directory: ./state
-
-paths:
-  # Общий путь, видимый SFTP-клиенту. Локальный корень задаётся в device.yaml.
-  sftp_sync_root: '/saves'
-
-sftp:
-  host: 192.168.1.10
-  port: 22
-  username: sftpuser
-  connect_timeout_seconds: 10
-  retries: 3
-  retry_delay_seconds: 5
-
-# Опционально синхронизирует только этот общий config.yaml. device.yaml и секреты
-# никогда не отправляются. Включайте после проверки путей и SFTP на обоих устройствах.
+# Общий каталог и правила для любого количества устройств.
+# Подключение, секреты, выбранные игры и их пути задаются в device.yaml.
+# device.yaml и config/history/ никогда не отправляются в общее хранилище.
 config_sync:
-  enabled: false
+  enabled: true
   directory: '.savesync'
   filename: 'config.yaml'
 
@@ -39,49 +23,9 @@ sync:
   temp_suffix: '.savesync.tmp'
 
 backup:
-  directory: './backups'
   retention_days: 30  # Срок хранения бэкапов сохранений и истории конфигов.
 
-logging:
-  directory: './logs'
-  level: INFO
-  retention_days: 14
-  max_bytes: 1048576
-  backup_count: 5
-
-notifications:
-  success: false
-  warning: true
-  error: true
-
-# ID секции игры используется как имя папки в общем хранилище.
-games:
-  bg3:
-    name: "Baldur's Gate 3"
-    enabled: true
-    windows: 'C:\\Users\\User\\AppData\\Local\\Larian Studios\\Baldur''s Gate 3\\PlayerProfiles'
-    steamos: '/home/deck/.local/share/Steam/steamapps/compatdata/1086940/pfx/drive_c/users/steamuser/AppData/Local/Larian Studios/Baldur''s Gate 3/PlayerProfiles'
-    filters:
-      include:
-        glob: ['**/*.lsv', '*.lsv']
-        files: []
-        regex: []
-      exclude:
-        glob: ['**/*.tmp', '**/Cache/**']
-        files: []
-        regex: []
-
-  cp2077:
-    name: "Cyberpunk 2077"
-    enabled: false
-    windows: 'C:\\Users\\User\\Saved Games\\CD Projekt Red\\Cyberpunk 2077'
-    steamos: '/home/deck/.local/share/Steam/steamapps/compatdata/1091500/pfx/drive_c/users/steamuser/Saved Games/CD Projekt Red/Cyberpunk 2077'
-    filters:
-      include:
-        files: []
-        glob: []
-        regex: []
-      exclude:
-        files: []
-        glob: []
-        regex: []
+# Добавляйте игры через add_game: он сохраняет локальный путь и общие варианты
+# path_templates по ОС. Эти варианты сами по себе не подключают игру к устройству.
+# ID игры служит именем её папки в общем хранилище и должен совпадать на устройствах.
+games: {}

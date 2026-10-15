@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import shlex
@@ -17,45 +18,194 @@ import yaml
 import setup_layout
 
 from core.config import load_config
+from core.config_sync import sync_common_config
 from core.layout import ROOT, managed_data_path, prepare_layout
+from core.local_transport import LocalTransport
 from core.lock import SingleInstanceLock
-from core.transport_factory import create_game_transports
 
 
 class LayoutTests(unittest.TestCase):
+    @staticmethod
+    def native_platform():
+        return "windows" if os.name == "nt" else "macos" if sys.platform == "darwin" else "linux"
+
+    def root_launcher_names(self):
+        platform = self.native_platform()
+        if platform == "windows":
+            return setup_layout.WINDOWS_LAUNCHERS
+        return setup_layout.MACOS_LAUNCHERS if platform == "macos" else setup_layout.POSIX_LAUNCHERS
+
     def run_setup(self, root, platform):
         # Exercise the exact setup entrypoint used by both installers, with
         # all generated configuration/data confined to a temporary checkout.
+        shutil.copytree(ROOT / "app/launchers", root / "app/launchers", dirs_exist_ok=True)
         with patch("setup_layout.ROOT", root), \
                 patch("setup_layout.prepare_layout", side_effect=lambda: prepare_layout(root)), \
                 patch("sys.argv", ["setup_layout.py", "--platform", platform]), patch("builtins.print"):
             setup_layout.main()
 
     def test_new_install_uses_valid_device_template_with_eight_scan_channels(self):
-        for platform in ("windows", "steamos"):
+        for platform in setup_layout.PLATFORMS:
             with self.subTest(platform=platform), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp).resolve()
                 shutil.copytree(ROOT / "app/templates", root / "app/templates")
                 self.run_setup(root, platform)
                 config_path = root / "config/config.yaml"
                 device = config_path.with_name("device.yaml")
+                self.assertEqual(config_path.read_bytes(),
+                                 (ROOT / "app/templates/config.example.yaml").read_bytes())
                 self.assertEqual(device.read_bytes(),
                                  (ROOT / f"app/templates/device.{platform}.example.yaml").read_bytes())
                 settings = yaml.safe_load(device.read_text(encoding="utf-8"))
                 self.assertEqual(settings["runtime"]["platform"], platform)
                 self.assertEqual(settings["sftp"]["scan_channels"], 8)
-                self.assertNotIn("scan_channels", yaml.safe_load(config_path.read_text(encoding="utf-8"))["sftp"])
+                self.assertEqual(settings["games"], {})
+                self.assertIn("sftp_sync_root", settings["paths"])
+                common = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+                self.assertNotIn("scan_channels", common.get("sftp", {}))
                 # Windows initially selects local storage; validate the same
                 # template when the user selects SFTP, without connecting.
                 settings["storage"]["mode"] = "sftp"
                 device.write_text(yaml.safe_dump(settings, allow_unicode=True), encoding="utf-8")
                 config = load_config(config_path)
                 self.assertEqual(config.platform, platform)
-                _, remote = create_game_transports(config, config.games[0], object())
-                self.assertEqual(remote.scan_channels, 8)
+                self.assertEqual(config.games, ())
+                self.assertEqual(config.section("sftp")["scan_channels"], 8)
+
+    def test_legacy_install_without_device_preserves_endpoint_and_local_bindings(self):
+        for platform in setup_layout.PLATFORMS:
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                shutil.copytree(ROOT / "app/templates", root / "app/templates")
+                other_platform = "steamos" if platform != "steamos" else "windows"
+                legacy = {
+                    "runtime": {"platform": other_platform, "dry_run": True,
+                                "state_directory": "custom-state", "lock_file": "custom.lock"},
+                    "storage": {"mode": "sftp"},
+                    "paths": {"local_sync_root": "existing-local", "sftp_sync_root": "/existing/saves"},
+                    "sftp": {"host": "vpn.example", "port": 2222, "username": "old-user",
+                             "scan_channels": 2, "auth": {"type": "key", "key_file": "custom-key"}},
+                    "logging": {"directory": "custom-logs", "level": "DEBUG"},
+                    "notifications": {"success": True, "error": False},
+                    "games": {
+                        "selected": {platform: "/legacy/saves"},
+                        "disabled": {platform: "/legacy/disabled", "enabled": False},
+                        "other_os": {other_platform: "/other/saves"},
+                        "suggestion": {"path_templates": {platform: ["/suggested/saves"]}},
+                    },
+                }
+                previous = root / "config.yaml"
+                previous.write_text("# Keep the existing common config exactly\n" +
+                                    yaml.safe_dump(legacy), encoding="utf-8")
+                original = previous.read_bytes()
+                os.utime(previous, (1234, 1234))
+                self.run_setup(root, platform)
+                common = root / "config/config.yaml"
+                device = root / "config/device.yaml"
+                settings = yaml.safe_load(device.read_text(encoding="utf-8"))
+                self.assertEqual(common.read_bytes(), original)
+                self.assertEqual(common.stat().st_mtime, 1234)
+                self.assertEqual(settings["runtime"], {**legacy["runtime"], "platform": platform})
+                for section in ("storage", "paths", "logging", "notifications"):
+                    self.assertEqual(settings[section], legacy[section])
+                for key in ("host", "port", "username", "scan_channels"):
+                    self.assertEqual(settings["sftp"][key], legacy["sftp"][key])
+                self.assertEqual(settings["sftp"]["auth"]["key_file"], "custom-key")
+                self.assertIn("known_hosts_file", settings["sftp"]["auth"])
+                self.assertEqual(settings["games"], {
+                    "selected": {"path": "/legacy/saves", "enabled": True},
+                    "disabled": {"path": "/legacy/disabled", "enabled": False},
+                })
+                self.assertIn("# Этот файл локален для устройства", device.read_text(encoding="utf-8"))
+                config = load_config(common)
+                self.assertEqual(config.platform, platform)
+                self.assertEqual([game.game_id for game in config.games], ["selected"])
+                before = common.read_bytes(), device.read_bytes()
+                self.run_setup(root, other_platform)
+                self.assertEqual((common.read_bytes(), device.read_bytes()), before)
+
+    def test_legacy_windows_root_alias_is_not_overridden_by_template_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            shutil.copytree(ROOT / "app/templates", root / "app/templates")
+            legacy = root / "config.yaml"
+            legacy.write_text("runtime: {platform: windows}\nstorage: {mode: local}\n"
+                              "paths: {windows_sync_root: existing-root}\ngames: {}\n", encoding="utf-8")
+            original = legacy.read_bytes()
+            self.run_setup(root, "windows")
+            common = root / "config/config.yaml"
+            self.assertEqual(common.read_bytes(), original)
+            self.assertEqual(load_config(common).local_sync_root, "existing-root")
+
+    def test_existing_shared_catalogue_suggestions_do_not_connect_a_new_device(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            shutil.copytree(ROOT / "app/templates", root / "app/templates")
+            common = root / "config.yaml"
+            common.write_text("games: {game: {path_templates: {linux: [/suggested/saves]}}}\n",
+                              encoding="utf-8")
+            original = common.read_bytes()
+            self.run_setup(root, "linux")
+            common = root / "config/config.yaml"
+            settings = yaml.safe_load((root / "config/device.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(common.read_bytes(), original)
+            self.assertEqual(settings["games"], {})
+            self.assertEqual(load_config(common).games, ())
+
+    def test_new_install_downloads_an_existing_catalogue_and_preserves_device_profile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            shutil.copytree(ROOT / "app/templates", root / "app/templates")
+            shared = root / "shared"
+            shared.mkdir()
+            catalogue = shared / "config.yaml"
+            catalogue.write_text("games: {existing: {name: Existing game}}\n", encoding="utf-8")
+            os.utime(catalogue, (1000, 1000))
+            self.run_setup(root, self.native_platform())
+            common = root / "config/config.yaml"
+            device = root / "config/device.yaml"
+            profile = device.read_bytes()
+            self.assertEqual(common.stat().st_mtime, 0)
+            direction = sync_common_config(common, LocalTransport(shared), "config.yaml", 2,
+                                           False, logging.getLogger("layout-test"))
+            self.assertEqual(direction, "download")
+            self.assertEqual(common.read_bytes(), catalogue.read_bytes())
+            self.assertEqual(device.read_bytes(), profile)
+
+    def test_setup_exposes_only_selected_os_launchers_and_removes_foreign_installer(self):
+        all_launchers = (*setup_layout.WINDOWS_LAUNCHERS, *setup_layout.POSIX_LAUNCHERS,
+                         *setup_layout.MACOS_LAUNCHERS)
+        for platform in setup_layout.PLATFORMS:
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                shutil.copytree(ROOT / "app/templates", root / "app/templates")
+                for name in ("install.bat", "install.sh", *all_launchers):
+                    (root / name).write_text("old generated launcher", encoding="utf-8")
+                self.run_setup(root, platform)
+                expected = set(setup_layout.WINDOWS_LAUNCHERS if platform == "windows" else
+                               setup_layout.MACOS_LAUNCHERS if platform == "macos" else
+                               setup_layout.POSIX_LAUNCHERS)
+                expected.add("install.bat" if platform == "windows" else "install.sh")
+                actual = {path.name for path in root.iterdir() if path.is_file()}
+                self.assertEqual(actual, expected)
+                if platform != "windows":
+                    self.assertTrue(all((root / name).stat().st_mode & 0o111 for name in expected))
+
+    def test_missing_launcher_source_does_not_remove_existing_launchers_or_installer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            shutil.copytree(ROOT / "app/launchers", root / "app/launchers")
+            (root / "app/launchers/posix/add_game.sh").unlink()
+            for name in ("install.bat", "run.bat", "run.sh"):
+                (root / name).write_text(name, encoding="utf-8")
+            with self.assertRaises(FileNotFoundError):
+                setup_layout.install_launchers(root, "linux")
+            self.assertEqual((root / "run.sh").read_text(), "run.sh")
+            self.assertTrue((root / "run.bat").exists())
+            self.assertTrue((root / "install.bat").exists())
 
     def test_reinstall_preserves_existing_device_bytes_and_selected_scan_mode(self):
-        for platform in ("windows", "steamos"):
+        for platform in setup_layout.PLATFORMS:
             for channels in (None, 1, 2, 4, 8):
                 with self.subTest(platform=platform, channels=channels), tempfile.TemporaryDirectory() as tmp:
                     root = Path(tmp).resolve()
@@ -65,7 +215,7 @@ class LayoutTests(unittest.TestCase):
                     device = config_path.with_name("device.yaml")
                     chosen = "" if channels is None else f"  scan_channels: {channels}\n"
                     original_device = (f"# Пользовательские настройки\nruntime: {{platform: {platform}}}\n"
-                                       f"storage: {{mode: sftp}}\nsftp:\n{chosen}"
+                                       f"storage: {{mode: sftp}}\npaths: {{sftp_sync_root: /saves}}\nsftp:\n{chosen}"
                                        "  auth: {type: key, key_file: custom-key, allow_unknown_host: false}\n").encode("utf-8")
                     device.write_bytes(original_device)
                     original_config = config_path.read_bytes()
@@ -76,8 +226,8 @@ class LayoutTests(unittest.TestCase):
                     self.assertEqual(device.read_bytes(), original_device)
                     self.assertEqual(config_path.read_bytes(), original_config)
                     config = load_config(config_path)
-                    _, remote = create_game_transports(config, config.games[0], object())
-                    self.assertEqual(remote.scan_channels, 1 if channels is None else channels)
+                    self.assertEqual(config.section("sftp").get("scan_channels", 1),
+                                     1 if channels is None else channels)
 
     def prepare_runtime(self, root):
         if os.name == "nt":
@@ -115,9 +265,7 @@ class LayoutTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="save sync installer ") as tmp:
             root = Path(tmp).resolve()
             shutil.copytree(ROOT / "app", root / "app", ignore=shutil.ignore_patterns(".venv", "__pycache__"))
-            names = ("install.bat", "run.bat", "run_ui.vbs", "add_game.bat") if os.name == "nt" else (
-                "install.sh", "run.sh", "run_ui.sh", "add_game.sh")
-            for name in names:
+            for name in ("install.bat", "install.sh"):
                 shutil.copy2(ROOT / name, root / name)
             self.prepare_runtime(root)
             # Replace only pip's network operations. Exercise the real installer,
@@ -132,13 +280,22 @@ class LayoutTests(unittest.TestCase):
                 "    log.write(json.dumps([str(Path.cwd()), *sys.argv[1:]]) + '\\n')\n"
                 "if sys.argv[1:3] == ['show', 'pygame']: sys.exit(1)\n"
                 "sys.exit(23 if (root / 'pip-failure').exists() else 0)\n", encoding="utf-8")
-            installer = root / names[0]
+            installer = root / ("install.bat" if os.name == "nt" else "install.sh")
             env = {"PYTHONPATH": str(root)}
-            platform = "windows" if os.name == "nt" else "steamos"
+            platform = self.native_platform()
+            (root / "pip-failure").touch()
+            result = self.launch(installer, extra_env=env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertTrue((root / "install.bat").exists())
+            self.assertTrue((root / "install.sh").exists())
+            self.assertFalse((root / "config/device.yaml").exists())
+            (root / "pip-failure").unlink()
             result = self.launch(installer, extra_env=env)
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
             device = root / "config/device.yaml"
             self.assertEqual(yaml.safe_load(device.read_text(encoding="utf-8"))["runtime"]["platform"], platform)
+            self.assertFalse((root / ("install.sh" if os.name == "nt" else "install.bat")).exists())
+            self.assertTrue(all((root / name).is_file() for name in self.root_launcher_names()))
             common = root / "config/config.yaml"
             common.write_text("# Keep user config\ngames: {}\n", encoding="utf-8")
             before = common.read_bytes(), device.read_bytes()
@@ -154,6 +311,16 @@ class LayoutTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertNotIn("Installation completed successfully", result.stdout)
             self.assertEqual((common.read_bytes(), device.read_bytes()), before)
+            if os.name != "nt":
+                (root / "pip-failure").unlink()
+                for selected in ("linux", "steamos", "macos"):
+                    with self.subTest(override=selected):
+                        device.unlink()
+                        result = self.launch(installer, "--platform", selected, extra_env=env)
+                        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                        settings = yaml.safe_load(device.read_text(encoding="utf-8"))
+                        self.assertEqual(settings["runtime"]["platform"], selected)
+                        self.assertEqual(common.read_bytes(), before[0])
 
     def test_migration_preserves_configs_state_and_old_backup(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -198,11 +365,9 @@ class LayoutTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="save sync ") as tmp:
             root = Path(tmp).resolve()
             shutil.copytree(ROOT / "app", root / "app", ignore=shutil.ignore_patterns(".venv", "__pycache__"))
-            names = ("run.bat", "run_ui.vbs", "add_game.bat") if os.name == "nt" else ("run.sh", "run_ui.sh", "add_game.sh")
-            for name in names:
-                shutil.copy2(ROOT / name, root / name)
+            setup_layout.install_launchers(root, self.native_platform())
             self.prepare_runtime(root)
-            suffix = ".bat" if os.name == "nt" else ".sh"
+            suffix = ".bat" if os.name == "nt" else ".command" if sys.platform == "darwin" else ".sh"
             for name, arguments in (("run" + suffix, ["--help"]),
                                     ("add_game" + suffix, ["--help"]),
                                     ("run" + suffix, ["--config-sync-only", "--help"])):
@@ -211,6 +376,7 @@ class LayoutTests(unittest.TestCase):
                 self.assertIn("--config", result.stdout)
             # Exercise default paths and legacy migration through the actual launcher.
             (root / "saves").mkdir()
+            (root / "shared").mkdir()
             (root / "saves/save.sav").write_bytes(b"test save")
             (root / "config.yaml").write_text(
                 "# keep this comment\nruntime: {platform: windows}\n"
@@ -220,13 +386,13 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((root / "shared/game/save.sav").read_bytes(), b"test save")
             self.assertTrue((root / "config/config.yaml").read_text(encoding="utf-8").startswith("# keep this comment"))
-            self.assertTrue((root / "data/state/windows_game.json").exists())
+            self.assertEqual(len(list((root / "data/state").glob("windows*_game.json"))), 1)
             self.assertTrue((root / "data/logs").is_dir())
             with SingleInstanceLock(root / "data/.savesync.lock"):
                 pass
             # Reinstallation creates only missing settings and never replaces user config.
             original = (root / "config/config.yaml").read_bytes()
-            result = subprocess.run([sys.executable, str(root / "app/setup_layout.py"), "--platform", "windows"],
+            result = subprocess.run([sys.executable, str(root / "app/setup_layout.py"), "--platform", self.native_platform()],
                                     cwd=root.parent, capture_output=True, encoding="utf-8",
                                     env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -255,9 +421,7 @@ class LayoutTests(unittest.TestCase):
             launchers = root / "app/launchers"
             launchers.mkdir(parents=True)
             shutil.copytree(ROOT / "app/launchers", launchers, dirs_exist_ok=True)
-            names = ("run.bat", "run_ui.vbs") if os.name == "nt" else ("run.sh", "run_ui.sh")
-            for name in names:
-                shutil.copy2(ROOT / name, root / name)
+            setup_layout.install_launchers(root, self.native_platform())
             self.prepare_runtime(root)
             record = root / "invocation.json"
             # Exercise real launchers with harmless entrypoints in the temp
@@ -279,11 +443,12 @@ class LayoutTests(unittest.TestCase):
                          ("run.bat", ["--game", "with spaces"], "save_sync.py"),
                          ("run_ui.vbs", [], "gamemode_ui.py"))
             else:
+                suffix = ".command" if sys.platform == "darwin" else ".sh"
                 cases = (
-                    ("run.sh", [], "save_sync.py"),
-                    ("run.sh", ["--dry-run"], "save_sync.py"),
-                    ("run_ui.sh", [], "gamemode_ui.py"),
-                    ("run_ui.sh", ["--game", "with spaces"], "gamemode_ui.py"),
+                    ("run" + suffix, [], "save_sync.py"),
+                    ("run" + suffix, ["--dry-run"], "save_sync.py"),
+                    ("run_ui" + suffix, [], "gamemode_ui.py"),
+                    ("run_ui" + suffix, ["--game", "with spaces"], "gamemode_ui.py"),
                 )
             for launcher, arguments, entrypoint in cases:
                 with self.subTest(launcher=launcher, arguments=arguments):
