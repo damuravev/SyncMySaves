@@ -133,6 +133,11 @@ class FirstRunTests(unittest.TestCase):
         self.assertEqual(device["paths"]["sftp_sync_root"], "/home/player/saves")
         self.assertEqual(device["sftp"]["auth"]["password"], "private-password")
         self.assertFalse(device["sftp"]["auth"]["allow_unknown_host"])
+        shared = yaml.safe_load(common.read_text())["sftp"]
+        self.assertEqual((shared["host"], shared["port"], shared["username"]), ("server", 22, "player"))
+        for key in ("host", "port", "username"):
+            self.assertNotIn(key, device["sftp"])
+        self.assertEqual(common.stat().st_mtime, 0)
         self.assertIn("confirm_host_key", connect.call_args.kwargs)
         self.assertNotIn("private-password", common.read_text())
         client.close.assert_called_once()
@@ -149,6 +154,28 @@ class FirstRunTests(unittest.TestCase):
         with self.assertRaises(ConfigError), patch("builtins.input", side_effect=AssertionError("prompt")):
             ensure_connection_setup(common, allow_prompt=False)
         self.assertEqual(device.read_bytes(), original)
+
+    def test_sftp_setup_reuses_shared_parameters_and_keeps_user_comments(self):
+        common = self.profile(platform="linux")
+        common.write_text("sftp:\n  # host: alternate.example\n"
+                          "  host: 'main.example' # my server\n"
+                          "  port: 2222 # SSH port\n  username: player\ngames: {}\n")
+        os.utime(common, (1000, 1000))
+        ssh, client = Mock(), Mock()
+        client.normalize.return_value = "/home/player/saves"
+        client.stat.return_value.st_mode = stat.S_IFDIR | 0o700
+        with patch("builtins.input", side_effect=["2", "", "", "", "", "1"]), \
+                patch("core.connection_setup.getpass", return_value="private"), \
+                patch("core.connection_setup.connect_sftp", return_value=(ssh, client)) as connect, \
+                redirect_stdout(io.StringIO()):
+            ensure_connection_setup(common)
+        settings = connect.call_args.args[0]
+        self.assertEqual((settings["host"], settings["port"], settings["username"]),
+                         ("main.example", 2222, "player"))
+        for comment in ("# host: alternate.example", "# my server", "# SSH port"):
+            self.assertIn(comment, common.read_text())
+        self.assertNotIn("private", common.read_text())
+        self.assertEqual(common.stat().st_mtime, 1000)
 
     def test_sftp_setup_failure_closes_connection_and_does_not_save_credentials(self):
         for stage in ("folder", "close"):

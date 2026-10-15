@@ -16,6 +16,7 @@ from .retention import backup_retention_days
 
 
 PLATFORMS = {"windows": "Windows", "linux": "Linux", "steamos": "SteamOS"}
+LOCAL_SFTP_KEYS = ("auth", "scan_channels", "scan_timeout_seconds")
 
 
 @dataclass(frozen=True)
@@ -187,26 +188,68 @@ def resolve_from_config(config: AppConfig, value: str) -> Path:
     return managed_data_path(config.config_dir, value)
 
 
-def sanitize_common_config(path: Path) -> bool:
-    """Remove legacy device settings without making an old catalogue newer."""
-    from .yaml_edit import read_yaml, save_config
-
-    common = read_yaml(path)
+def _sanitize_common_data(common: dict) -> bool:
     changed = False
-    for section in ("runtime", "storage", "paths", "sftp", "logging", "notifications", "setup"):
+    for section in ("runtime", "storage", "paths", "logging", "notifications", "setup"):
         if section in common:
             del common[section]
             changed = True
+    sftp = common.get("sftp", {})
+    if isinstance(sftp, dict):
+        for key in LOCAL_SFTP_KEYS:
+            if key in sftp:
+                del sftp[key]
+                changed = True
     backup = common.get("backup", {})
     if isinstance(backup, dict) and "directory" in backup:
         del backup["directory"]
         changed = True
-    if changed:
-        original = path.stat()
-        save_config(path, common)
-        # A formatting/migration write must not win over a newer server catalogue.
-        os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
     return changed
+
+
+def save_common_settings(path: Path, common: dict) -> None:
+    """Preserve catalogue age when only migrating/bootstraping connection settings."""
+    from .yaml_edit import save_config
+
+    original = path.stat()
+    save_config(path, common)
+    os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+
+
+def sanitize_common_config(path: Path) -> bool:
+    """Remove local settings, retaining shared SSH values and their comments."""
+    from .yaml_edit import read_yaml
+
+    common = read_yaml(path)
+    changed = _sanitize_common_data(common)
+    if changed:
+        save_common_settings(path, common)
+    return changed
+
+
+def _copy_yaml_key(target: dict, source: dict, key: str) -> None:
+    target[key] = deepcopy(source[key])
+    if hasattr(source, "ca") and hasattr(target, "ca") and key in source.ca.items:
+        target.ca.items[key] = deepcopy(source.ca.items[key])
+
+
+def _shared_sftp_from_history(path: Path, settings: dict) -> dict:
+    """Recover comments archived when an earlier release moved SSH values locally."""
+    from .yaml_edit import read_yaml
+    from ruamel.yaml.error import YAMLError
+
+    for archived in sorted((path.parent / "history").glob(f"{path.stem}_*{path.suffix}"), reverse=True):
+        if archived.is_symlink() or not archived.is_file():
+            continue
+        try:
+            candidate = read_yaml(archived).get("sftp", {})
+        except (OSError, ValueError, YAMLError):
+            continue
+        if isinstance(candidate, dict) and candidate.get("host") == settings.get("host"):
+            shared = {key: value for key, value in candidate.items() if key not in LOCAL_SFTP_KEYS}
+            if shared and all(settings.get(key) == value for key, value in shared.items()):
+                return candidate
+    return settings
 
 
 def pin_legacy_device_settings(config: AppConfig) -> AppConfig:
@@ -214,7 +257,9 @@ def pin_legacy_device_settings(config: AppConfig) -> AppConfig:
     if config.device_config_path is None:
         return config
     from .yaml_edit import read_yaml, save_config
+    from ruamel.yaml.comments import CommentedMap
 
+    common = read_yaml(config.config_path)
     device = read_yaml(config.device_config_path)
     original = deepcopy(device)
     local_paths = device.get("paths", {})
@@ -224,16 +269,44 @@ def pin_legacy_device_settings(config: AppConfig) -> AppConfig:
     def fill_missing(target: dict, source: dict) -> None:
         for key, value in source.items():
             if key not in target:
-                target[key] = deepcopy(value)
+                _copy_yaml_key(target, source, key)
             elif isinstance(target[key], dict) and isinstance(value, dict):
                 fill_missing(target[key], value)
 
-    for section in ("runtime", "storage", "paths", "sftp", "logging", "notifications"):
-        source = config.common_raw.get(section, {})
+    for section in ("runtime", "storage", "paths", "logging", "notifications"):
+        source = common.get(section, {})
         if isinstance(source, dict) and source:
-            target = device.setdefault(section, {})
+            target = device.setdefault(section, CommentedMap())
             if isinstance(target, dict):
                 fill_missing(target, source)
+    common_sftp = common.get("sftp", {})
+    if isinstance(common_sftp, dict):
+        for key in LOCAL_SFTP_KEYS:
+            if key in common_sftp:
+                local_sftp = device.setdefault("sftp", CommentedMap())
+                if key not in local_sftp:
+                    _copy_yaml_key(local_sftp, common_sftp, key)
+
+    # Restore shared SSH settings moved to device.yaml by 1.4.0–1.4.2.
+    # Different existing values remain explicit device overrides; never replace
+    # an established common endpoint with another device's address.
+    common_changed = False
+    local_sftp = device.get("sftp", {})
+    if isinstance(local_sftp, dict) and any(key not in LOCAL_SFTP_KEYS for key in local_sftp):
+        source = _shared_sftp_from_history(config.config_path, local_sftp)
+        for key in list(local_sftp):
+            if key in LOCAL_SFTP_KEYS:
+                continue
+            shared_sftp = common.setdefault("sftp", CommentedMap())
+            if key not in shared_sftp:
+                if not shared_sftp and hasattr(source, "ca") and hasattr(shared_sftp, "ca"):
+                    shared_sftp.ca.comment = deepcopy(source.ca.comment)
+                _copy_yaml_key(shared_sftp, source if key in source else local_sftp, key)
+                common_changed = True
+            if local_sftp[key] == shared_sftp[key]:
+                del local_sftp[key]
+        if not local_sftp:
+            device.pop("sftp", None)
     backup = config.common_raw.get("backup", {})
     if isinstance(backup, dict) and "directory" in backup:
         device.setdefault("backup", {}).setdefault("directory", backup["directory"])
@@ -244,10 +317,13 @@ def pin_legacy_device_settings(config: AppConfig) -> AppConfig:
             if path:
                 games[game_id] = {"path": path, "enabled": bool(item.get("enabled", True))}
         device["games"] = games
+    common_changed = _sanitize_common_data(common) or common_changed
+    if common_changed:
+        # Save shared values before removing their redundant local copies.
+        save_common_settings(config.config_path, common)
     device_changed = device != original
     if device_changed:
         save_config(config.device_config_path, device, filter_hints=False)
-    common_changed = sanitize_common_config(config.config_path)
     if device_changed or common_changed:
         return load_config(config.config_path, config.device_config_path)
     return config

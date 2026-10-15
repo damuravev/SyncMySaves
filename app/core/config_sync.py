@@ -42,12 +42,19 @@ def exchange_catalogue(config, sftp_client, logger, dry_run=False, progress=None
             shared.close()
     if direction == "download" and not dry_run:
         previous_mode = config.storage_mode
+        previous_endpoint = tuple(config.section("sftp").get(key, default)
+                                  for key, default in (("host", ""), ("port", 22), ("username", "")))
         # The server may still carry a catalogue from a release which shared
         # connection paths. Never import another device's root into this one.
         sanitize_common_config(config.config_path)
         config = load_config(config.config_path, config.device_config_path)
         if config.storage_mode != previous_mode:
             raise SaveSyncError("Изменился способ подключения к хранилищу. Повторите запуск.")
+        endpoint = tuple(config.section("sftp").get(key, default)
+                         for key, default in (("host", ""), ("port", 22), ("username", "")))
+        if config.storage_mode == "sftp" and endpoint != previous_endpoint:
+            raise SaveSyncError("В общем конфиге изменились адрес, порт или пользователь SSH. "
+                                "Повторите запуск для подключения с новыми параметрами.")
     return config, direction
 
 

@@ -7,6 +7,7 @@ from pathlib import Path
 import stat
 
 from .errors import ConfigError
+from .config import save_common_settings
 from .sftp_client import connect_sftp
 from .yaml_edit import read_yaml, save_config
 
@@ -37,6 +38,7 @@ def ensure_connection_setup(config_path: Path, device_argument: str | None = Non
     if not allow_prompt:
         raise ConfigError("Откройте add_game двойным щелчком и ответьте на вопросы о подключении.")
     settings = deepcopy(device)
+    common = read_yaml(config_path)
     print("\nНастройка SaveSync. Команды вводить не нужно — ответьте на несколько вопросов.")
     print("Все ваши устройства должны подключаться к одной папке с сохранениями.")
     print("  1. Папка на этом компьютере или подключённый сетевой диск")
@@ -53,10 +55,10 @@ def ensure_connection_setup(config_path: Path, device_argument: str | None = Non
         settings.setdefault("storage", {})["mode"] = "local"
         settings.setdefault("paths", {})["local_sync_root"] = str(path.resolve())
     elif choice == "2":
-        sftp = settings.setdefault("sftp", {})
-        sftp["host"] = answer("IP-адрес или имя сервера")
-        sftp["username"] = answer("Имя пользователя на сервере")
-        port = answer("Порт SSH", "22")
+        sftp = {**common.get("sftp", {}), **settings.get("sftp", {})}
+        sftp["host"] = answer("IP-адрес или имя сервера", str(sftp.get("host", "")))
+        sftp["username"] = answer("Имя пользователя на сервере", str(sftp.get("username", "")))
+        port = answer("Порт SSH", str(sftp.get("port", 22)))
         if not sftp["host"] or not sftp["username"] or not port.isdecimal() or not 1 <= int(port) <= 65535:
             raise ConfigError("Укажите адрес сервера, пользователя и порт от 1 до 65535.")
         sftp["port"] = int(port)
@@ -91,8 +93,18 @@ def ensure_connection_setup(config_path: Path, device_argument: str | None = Non
                     ssh.close()
         settings.setdefault("storage", {})["mode"] = "sftp"
         settings.setdefault("paths", {})["sftp_sync_root"] = remote
+        shared_sftp = common.setdefault("sftp", {})
+        local_sftp = settings.setdefault("sftp", {})
+        for key in ("host", "port", "username"):
+            shared_sftp[key] = sftp[key]
+            local_sftp.pop(key, None)
+        local_sftp["auth"] = auth
+        # Connection setup on a new device must not publish an empty catalogue
+        # over the existing server copy just because it was edited today.
+        save_common_settings(config_path, common)
     else:
         raise ConfigError("Выберите 1 или 2.")
     settings.setdefault("setup", {})["configured"] = True
     save_config(device_path, settings, filter_hints=False)
-    print("Подключение сохранено на этом устройстве. Каталог игр загрузится автоматически.")
+    print("Настройки сохранены. Адрес, порт и пользователь SSH передаются в общем конфиге;")
+    print("авторизация и пути этого устройства остаются локальными. Каталог игр загрузится автоматически.")

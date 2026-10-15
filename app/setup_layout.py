@@ -6,6 +6,7 @@ import os
 import shutil
 
 from core.layout import ROOT, prepare_layout
+from core.config import LOCAL_SFTP_KEYS
 from core.yaml_edit import read_yaml, save_config
 
 
@@ -26,7 +27,7 @@ def create_device_config(config, template, device, platform: str) -> None:
             else:
                 target[key] = deepcopy(value)
 
-    for section in ("runtime", "storage", "paths", "sftp", "logging", "notifications"):
+    for section in ("runtime", "storage", "paths", "logging", "notifications"):
         if section in common:
             if not isinstance(common[section], dict):
                 raise ValueError(f"Раздел '{section}' должен быть YAML-объектом.")
@@ -34,6 +35,10 @@ def create_device_config(config, template, device, platform: str) -> None:
                 settings[section] = deepcopy(common[section])
             else:
                 merge(settings[section], common[section])
+    sftp = common.get("sftp", {})
+    if not isinstance(sftp, dict):
+        raise ValueError("Раздел 'sftp' должен быть YAML-объектом.")
+    merge(settings.setdefault("sftp", {}), {key: sftp[key] for key in LOCAL_SFTP_KEYS if key in sftp})
     settings["runtime"]["platform"] = platform
     old_paths = common.get("paths", {})
     if "windows_sync_root" in old_paths and "local_sync_root" not in old_paths:
@@ -48,7 +53,7 @@ def create_device_config(config, template, device, platform: str) -> None:
                     "path": path,
                     "enabled": bool(item.get("enabled", True)),
                 }
-    if common.get("paths") or common.get("sftp", {}).get("host"):
+    if common.get("paths") or common.get("sftp", {}).get("auth"):
         settings["setup"]["configured"] = True
     save_config(device, settings, filter_hints=False)
 

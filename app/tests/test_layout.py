@@ -108,8 +108,10 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual(settings["runtime"], {**legacy["runtime"], "platform": platform})
                 for section in ("storage", "paths", "logging", "notifications"):
                     self.assertEqual(settings[section], legacy[section])
-                for key in ("host", "port", "username", "scan_channels"):
-                    self.assertEqual(settings["sftp"][key], legacy["sftp"][key])
+                for key in ("host", "port", "username"):
+                    self.assertNotIn(key, settings["sftp"])
+                    self.assertEqual(load_config(common).section("sftp")[key], legacy["sftp"][key])
+                self.assertEqual(settings["sftp"]["scan_channels"], 2)
                 self.assertEqual(settings["sftp"]["auth"]["key_file"], "custom-key")
                 self.assertIn("known_hosts_file", settings["sftp"]["auth"])
                 self.assertEqual(settings["games"], {
@@ -136,6 +138,22 @@ class LayoutTests(unittest.TestCase):
             common = root / "config/config.yaml"
             self.assertEqual(common.read_bytes(), original)
             self.assertEqual(load_config(common).local_sync_root, "existing-root")
+
+    def test_copied_shared_connection_still_requests_this_devices_authentication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            shutil.copytree(ROOT / "app/templates", root / "app/templates")
+            common = root / "config.yaml"
+            common.write_text("sftp: {host: server.example, port: 2222, username: player}\ngames: {}\n",
+                              encoding="utf-8")
+            original = common.read_bytes()
+            self.run_setup(root, "linux")
+            common = root / "config/config.yaml"
+            self.assertEqual(common.read_bytes(), original)
+            settings = yaml.safe_load(common.with_name("device.yaml").read_text(encoding="utf-8"))
+            self.assertFalse(settings["setup"]["configured"])
+            self.assertNotIn("host", settings["sftp"])
+            self.assertEqual(settings["games"], {})
 
     def test_existing_shared_catalogue_suggestions_do_not_connect_a_new_device(self):
         with tempfile.TemporaryDirectory() as tmp:
