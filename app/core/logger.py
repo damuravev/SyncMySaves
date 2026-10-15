@@ -7,6 +7,12 @@ import time
 
 
 def setup_logging(directory: Path, level: str, max_bytes: int, backup_count: int, retention_days: int) -> logging.Logger:
+    logger = logging.getLogger("savesync")
+    # A downloaded common policy can reconfigure logging during the same run.
+    # Close files before rotation/cleanup, including on Windows.
+    for handler in logger.handlers[:]:
+        logger.removeHandler(handler)
+        handler.close()
     directory.mkdir(parents=True, exist_ok=True)
     cutoff = time.time() - max(0, retention_days) * 86400
     for file in directory.glob("savesync.log*"):
@@ -16,9 +22,7 @@ def setup_logging(directory: Path, level: str, max_bytes: int, backup_count: int
         except OSError:
             pass
 
-    logger = logging.getLogger("savesync")
     logger.setLevel(getattr(logging, level.upper(), logging.INFO))
-    logger.handlers.clear()
     formatter = logging.Formatter("%(asctime)s | %(levelname)s | %(message)s")
 
     file_handler = RotatingFileHandler(

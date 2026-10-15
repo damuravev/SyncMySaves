@@ -6,7 +6,8 @@ import os
 import shutil
 
 from core.layout import ROOT, prepare_layout
-from core.config import LOCAL_SFTP_KEYS
+from core.config import LOCAL_FIELDS, LOCAL_SECTIONS
+from core.retention import backup_retention_days
 from core.yaml_edit import read_yaml, save_config
 
 
@@ -27,7 +28,7 @@ def create_device_config(config, template, device, platform: str) -> None:
             else:
                 target[key] = deepcopy(value)
 
-    for section in ("runtime", "storage", "paths", "logging", "notifications"):
+    for section in LOCAL_SECTIONS:
         if section in common:
             if not isinstance(common[section], dict):
                 raise ValueError(f"Раздел '{section}' должен быть YAML-объектом.")
@@ -35,10 +36,13 @@ def create_device_config(config, template, device, platform: str) -> None:
                 settings[section] = deepcopy(common[section])
             else:
                 merge(settings[section], common[section])
-    sftp = common.get("sftp", {})
-    if not isinstance(sftp, dict):
-        raise ValueError("Раздел 'sftp' должен быть YAML-объектом.")
-    merge(settings.setdefault("sftp", {}), {key: sftp[key] for key in LOCAL_SFTP_KEYS if key in sftp})
+    for section, keys in LOCAL_FIELDS.items():
+        source = common.get(section, {})
+        if not isinstance(source, dict):
+            raise ValueError(f"Раздел '{section}' должен быть YAML-объектом.")
+        local = {key: source[key] for key in keys if key in source}
+        if local:
+            merge(settings.setdefault(section, {}), local)
     settings["runtime"]["platform"] = platform
     old_paths = common.get("paths", {})
     if "windows_sync_root" in old_paths and "local_sync_root" not in old_paths:
@@ -55,7 +59,7 @@ def create_device_config(config, template, device, platform: str) -> None:
                 }
     if common.get("paths") or common.get("sftp", {}).get("auth"):
         settings["setup"]["configured"] = True
-    save_config(device, settings, filter_hints=False)
+    save_config(device, settings, filter_hints=False, retention_days=backup_retention_days(common, settings))
 
 
 def install_launchers(root, platform: str) -> None:

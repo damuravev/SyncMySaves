@@ -4,6 +4,9 @@ setup:
   configured: false
 runtime:
   platform: linux
+  dry_run: false
+  lock_file: .savesync.lock
+  state_directory: ./state
 
 storage:
   mode: sftp  # local | sftp
@@ -18,6 +21,7 @@ paths:
 sftp:
   # Допустимые значения: 1, 2, 4, 8. Уменьшите при ограничении сервера.
   scan_channels: 8
+  scan_timeout_seconds: 30
   auth:
     type: key  # key | password
     password: null
@@ -25,6 +29,18 @@ sftp:
     passphrase: null
     known_hosts_file: '~/.ssh/known_hosts'
     allow_unknown_host: false
+
+# Локальные папки. Сроки хранения задаются в общем config.yaml.
+logging:
+  directory: ./logs
+backup:
+  directory: ./backups
+
+# Уведомления включаются отдельно на каждом устройстве.
+notifications:
+  success: false
+  warning: false
+  error: false
 
 # Пусто — игры на этом устройстве ещё не выбраны. Запустите add_game.sh.
 games: {}

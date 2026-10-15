@@ -17,6 +17,7 @@ from core.layout import prepare_layout
 
 from core.game_id import make_game_id
 from core.config import load_config, pin_legacy_device_settings, resolve_from_config
+from core.retention import backup_retention_days
 from core.config_sync import exchange_catalogue
 from core.errors import SaveSyncError
 from core.lock import SingleInstanceLock
@@ -308,10 +309,10 @@ def edit_game(args, config_path: Path) -> int:
             if not args.private_path:
                 add_path_hint(item, platform, local["path"])
         if data != original_data:
-            save_config(config_path, data)
+            save_config(config_path, data, retention_days=backup_retention_days(data, device))
         if device != original_device:
             device_path.parent.mkdir(parents=True, exist_ok=True)
-            save_config(device_path, device, filter_hints=False)
+            save_config(device_path, device, filter_hints=False, retention_days=backup_retention_days(data, device))
     except (OSError, ValueError, YAMLError) as exc:
         print(f"Не удалось сохранить настройки: {exc}", file=sys.stderr)
         return 1

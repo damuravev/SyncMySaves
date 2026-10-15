@@ -17,6 +17,7 @@ from core.local_transport import LocalTransport
 from core.retention import backup_retention_days
 from core.yaml_edit import read_yaml, save_config
 from save_sync import main
+from add_game import main as add_game
 
 
 class RetentionTests(unittest.TestCase):
@@ -46,9 +47,26 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual(backup_retention_days({}), 30)
         self.assertEqual(backup_retention_days({"backup": {"retention_days": 7}}), 7)
         self.assertEqual(backup_retention_days({"backup": {"retention_days": 0}}), 0)
+        self.assertEqual(backup_retention_days({"backup": {"retention_days": 60}},
+                                              {"backup": {"directory": "private"}}), 60)
+        self.assertEqual(backup_retention_days({"backup": {"retention_days": 7}},
+                                              {"backup": {"retention_days": 60}}), 60)
         for value in (-1, True, 1.5, "30", None):
             with self.subTest(value=value), self.assertRaises(ConfigError):
                 backup_retention_days({"backup": {"retention_days": value}})
+
+    def test_device_edit_uses_shared_history_retention_without_duplicating_it_locally(self):
+        self.config.write_text("backup: {retention_days: 60}\ngames: {game: {name: Game}}\n")
+        device = self.root / "device.yaml"
+        device.write_text("runtime: {platform: windows}\n"
+                          "games: {game: {path: 'C:/Saves', enabled: true}}\n")
+        recent = self.version(45, "device")
+        expired = self.version(61, "device")
+        with patch("sys.argv", ["add_game", "--config", str(self.config), "--game-id", "game", "--disable"]):
+            self.assertEqual(add_game(), 0)
+        self.assertTrue(recent.exists())
+        self.assertFalse(expired.exists())
+        self.assertNotIn("backup", read_yaml(device))
 
     def test_history_rotation_uses_archive_date_and_preserves_unrelated_files(self):
         expired = self.version(31)

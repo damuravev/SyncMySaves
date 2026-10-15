@@ -59,6 +59,17 @@ def describe_config_sync(direction: str, dry_run: bool) -> str:
     return f"Более новый config.yaml из общего хранилища {action} на устройство."
 
 
+def configure_logging(config):
+    settings = config.section("logging")
+    return setup_logging(
+        resolve_from_config(config, str(settings.get("directory", "./logs"))),
+        str(settings.get("level", "INFO")),
+        int(settings.get("max_bytes", 1048576)),
+        int(settings.get("backup_count", 5)),
+        int(settings.get("retention_days", 14)),
+    )
+
+
 def main() -> int:
     args = parse_args()
     try:
@@ -74,14 +85,7 @@ def main() -> int:
         return 1
 
     log_cfg = config.section("logging")
-    log_dir = resolve_from_config(config, str(log_cfg.get("directory", "./logs")))
-    logger = setup_logging(
-        log_dir,
-        str(log_cfg.get("level", "INFO")),
-        int(log_cfg.get("max_bytes", 1048576)),
-        int(log_cfg.get("backup_count", 5)),
-        int(log_cfg.get("retention_days", 14)),
-    )
+    logger = configure_logging(config)
     notifications = NotificationManager({} if args.ui_mode else config.section("notifications"), logger)
     progress = ProgressWriter(args.progress_file)
 
@@ -110,6 +114,9 @@ def main() -> int:
                 config, sftp_client, logger, config.dry_run or args.dry_run,
                 progress=progress, required=args.config_sync_only,
             )
+            if config.section("logging") != log_cfg:
+                logger = configure_logging(config)
+                notifications.logger = logger
 
             backup_cfg = config.section("backup")
             retention_days = backup_retention_days(config.raw)

@@ -106,8 +106,12 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual(common.read_bytes(), original)
                 self.assertEqual(common.stat().st_mtime, 1234)
                 self.assertEqual(settings["runtime"], {**legacy["runtime"], "platform": platform})
-                for section in ("storage", "paths", "logging", "notifications"):
+                for section in ("storage", "paths"):
                     self.assertEqual(settings[section], legacy[section])
+                self.assertEqual(settings["logging"], {"directory": "custom-logs"})
+                self.assertNotIn("level", settings["logging"])
+                self.assertEqual(load_config(common).section("logging")["level"], "DEBUG")
+                self.assertEqual(settings["notifications"], {"warning": False, **legacy["notifications"]})
                 for key in ("host", "port", "username"):
                     self.assertNotIn(key, settings["sftp"])
                     self.assertEqual(load_config(common).section("sftp")[key], legacy["sftp"][key])

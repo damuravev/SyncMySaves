@@ -73,8 +73,10 @@ def remove_old_hints(data) -> None:
     walk(data)
 
 
-def save_config(path: Path, data: dict, filter_hints: bool = True) -> None:
-    retention_days = backup_retention_days(data)
+def save_config(path: Path, data: dict, filter_hints: bool = True, *, retention_days: int | None = None) -> None:
+    configured_retention = backup_retention_days(data)
+    if retention_days is None:
+        retention_days = configured_retention
     buffer = io.StringIO()
     yaml = editor()
     if filter_hints:

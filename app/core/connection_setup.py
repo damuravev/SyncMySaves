@@ -8,6 +8,7 @@ import stat
 
 from .errors import ConfigError
 from .config import save_common_settings
+from .retention import backup_retention_days
 from .sftp_client import connect_sftp
 from .yaml_edit import read_yaml, save_config
 
@@ -101,10 +102,10 @@ def ensure_connection_setup(config_path: Path, device_argument: str | None = Non
         local_sftp["auth"] = auth
         # Connection setup on a new device must not publish an empty catalogue
         # over the existing server copy just because it was edited today.
-        save_common_settings(config_path, common)
+        save_common_settings(config_path, common, retention_days=backup_retention_days(common, settings))
     else:
         raise ConfigError("Выберите 1 или 2.")
     settings.setdefault("setup", {})["configured"] = True
-    save_config(device_path, settings, filter_hints=False)
+    save_config(device_path, settings, filter_hints=False, retention_days=backup_retention_days(common, settings))
     print("Настройки сохранены. Адрес, порт и пользователь SSH передаются в общем конфиге;")
     print("авторизация и пути этого устройства остаются локальными. Каталог игр загрузится автоматически.")
