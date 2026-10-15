@@ -6,9 +6,23 @@ shift
 cd -- "$root"
 python="$root/app/.venv/bin/python"
 if [[ "$mode" != ui || ! -x "$python" ]]; then
-    if [[ -z "${SAVESYNC_TERMINAL:-}" && ! -t 0 ]] && command -v konsole >/dev/null 2>&1; then
-        exec konsole -e env SAVESYNC_TERMINAL=1 bash "$root/app/launchers/terminal_wrapper.sh" "$root/app/launchers/launch.sh" "$mode" "$@"
+    if [[ -z "${SAVESYNC_TERMINAL:-}" && ( ! -t 0 || ! -t 1 ) ]]; then
+        command=(env SAVESYNC_TERMINAL=1 bash "$root/app/launchers/terminal_wrapper.sh" "$root/app/launchers/launch.sh" "$mode" "$@")
+        if command -v konsole >/dev/null 2>&1; then
+            exec konsole -e "${command[@]}"
+        elif command -v gnome-terminal >/dev/null 2>&1; then
+            exec gnome-terminal --wait -- "${command[@]}"
+        elif command -v xfce4-terminal >/dev/null 2>&1; then
+            exec xfce4-terminal --disable-server -x "${command[@]}"
+        elif command -v x-terminal-emulator >/dev/null 2>&1; then
+            exec x-terminal-emulator -e "${command[@]}"
+        elif command -v xterm >/dev/null 2>&1; then
+            exec xterm -e "${command[@]}"
+        fi
     fi
+fi
+if [[ "$mode" == install ]]; then
+    exec bash "$root/app/installers/unix.sh" "$@"
 fi
 if [[ ! -x "$python" ]]; then
     echo "[SaveSync] Сначала запустите install.sh в основной папке." >&2

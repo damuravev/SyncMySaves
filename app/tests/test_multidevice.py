@@ -45,7 +45,7 @@ class MultiDeviceTests(unittest.TestCase):
             self.assertEqual(main(), 0)
 
     def test_five_devices_choose_independent_subsets_and_same_os_paths(self):
-        platforms = ("windows", "windows", "linux", "steamos", "macos")
+        platforms = ("windows", "windows", "linux", "steamos", "linux")
         choices = (("a",), ("b",), ("a", "b"), (), ("b",))
         for game_id in ("a", "b"):
             directory = self.shared / game_id
@@ -155,10 +155,10 @@ class MultiDeviceTests(unittest.TestCase):
         self.assertEqual(config.device_raw["games"], {"a": {"path": str(local), "enabled": True}})
 
     def test_config_only_bootstraps_without_any_local_games(self):
-        path = self.device("empty", "macos", {}, common={"config_sync": {"enabled": True}, "games": {}})
+        path = self.device("empty", "linux", {}, common={"config_sync": {"enabled": True}, "games": {}})
         remote = self.shared / ".savesync/config.yaml"
         self.write_yaml(remote, {"config_sync": {"enabled": True}, "games": {
-            "a": {"path_templates": {"macos": ["/other-mac/saves"]}}}})
+            "a": {"path_templates": {"linux": ["/other-linux/saves"]}}}})
         device_bytes = path.with_name("device.yaml").read_bytes()
         os.utime(path, (0, 0))
         self.run_sync(path, "--config-sync-only")

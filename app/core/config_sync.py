@@ -8,6 +8,44 @@ from .transport import Transport
 from .verifier import sha256_file
 from .config_history import archive_config, archive_legacy_config_backups, cleanup_config_history
 from .retention import DEFAULT_RETENTION_DAYS
+from .config import PLATFORMS, load_config
+from .errors import SaveSyncError, TransportError
+from .retention import backup_retention_days
+from .transport_factory import create_shared_transport
+
+
+def exchange_catalogue(config, sftp_client, logger, dry_run=False, progress=None, required=False):
+    """Exchange only the catalogue; retain this device's settings on reload."""
+    settings = config.section("config_sync")
+    if not bool(settings.get("enabled", False)):
+        if required:
+            raise SaveSyncError("Синхронизация общего каталога отключена в config/config.yaml.")
+        return config, "none"
+    if config.device_config_path is None:
+        raise SaveSyncError("Для общего каталога нужен локальный device.yaml. Запустите установщик.")
+    common_sftp = config.common_raw.get("sftp", {}) or {}
+    if isinstance(common_sftp, dict) and common_sftp.get("auth"):
+        raise SaveSyncError("Перенесите sftp.auth из общего config.yaml в локальный device.yaml.")
+    if config.storage_mode == "local" and not Path(config.local_sync_root).is_dir():
+        raise TransportError(f"Общая папка недоступна: {config.local_sync_root}. Проверьте подключение диска.")
+    if progress:
+        progress({"phase": "config", "game": "Каталог игр",
+                  "direction": f"{PLATFORMS[config.platform]} ↔ общее хранилище",
+                  "message": "Получение каталога игр…"})
+    shared = create_shared_transport(config, sftp_client, str(settings.get("directory", ".savesync")))
+    try:
+        direction = sync_common_config(config.config_path, shared, str(settings.get("filename", "config.yaml")),
+                                       float(config.section("sync").get("mtime_tolerance_seconds", 2)),
+                                       dry_run, logger, retention_days=backup_retention_days(config.raw))
+    finally:
+        if config.storage_mode == "local":
+            shared.close()
+    if direction == "download" and not dry_run:
+        previous_mode = config.storage_mode
+        config = load_config(config.config_path, config.device_config_path)
+        if config.storage_mode != previous_mode:
+            raise SaveSyncError("Изменился способ подключения к хранилищу. Повторите запуск.")
+    return config, direction
 
 
 def sync_common_config(config_path: Path, shared: Transport, remote_name: str,

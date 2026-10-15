@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import socket
+import base64
+import hashlib
 import sys
 import time
 from pathlib import Path
@@ -13,7 +15,21 @@ from .errors import TransportError
 WINDOWS_SEND_BUFFER_BYTES = 1024 * 1024
 
 
-def connect_sftp(settings: dict, logger) -> tuple[paramiko.SSHClient, paramiko.SFTPClient]:
+class ConfirmHostKeyPolicy(paramiko.MissingHostKeyPolicy):
+    def __init__(self, confirm, known_hosts: Path):
+        self.confirm = confirm
+        self.known_hosts = known_hosts
+
+    def missing_host_key(self, client, hostname, key):
+        fingerprint = "SHA256:" + base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode("ascii").rstrip("=")
+        if not self.confirm(hostname, fingerprint):
+            raise paramiko.SSHException("Ключ сервера не подтверждён пользователем.")
+        self.known_hosts.parent.mkdir(parents=True, exist_ok=True)
+        client.get_host_keys().add(hostname, key.get_name(), key)
+        client.save_host_keys(str(self.known_hosts))
+
+
+def connect_sftp(settings: dict, logger, *, confirm_host_key=None) -> tuple[paramiko.SSHClient, paramiko.SFTPClient]:
     retries = max(1, int(settings.get("retries", 3)))
     delay = max(0, int(settings.get("retry_delay_seconds", 5)))
     timeout = max(1, int(settings.get("connect_timeout_seconds", 10)))
@@ -28,7 +44,10 @@ def connect_sftp(settings: dict, logger) -> tuple[paramiko.SSHClient, paramiko.S
         else:
             client.load_system_host_keys()
 
-        if bool(auth.get("allow_unknown_host", False)):
+        if confirm_host_key is not None:
+            client.set_missing_host_key_policy(ConfirmHostKeyPolicy(
+                confirm_host_key, Path(str(known_hosts or "~/.ssh/known_hosts")).expanduser()))
+        elif bool(auth.get("allow_unknown_host", False)):
             client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         else:
             client.set_missing_host_key_policy(paramiko.RejectPolicy())

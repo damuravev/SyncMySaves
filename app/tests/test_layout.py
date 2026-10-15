@@ -27,13 +27,13 @@ from core.lock import SingleInstanceLock
 class LayoutTests(unittest.TestCase):
     @staticmethod
     def native_platform():
-        return "windows" if os.name == "nt" else "macos" if sys.platform == "darwin" else "linux"
+        return "windows" if os.name == "nt" else "linux"
 
     def root_launcher_names(self):
         platform = self.native_platform()
         if platform == "windows":
             return setup_layout.WINDOWS_LAUNCHERS
-        return setup_layout.MACOS_LAUNCHERS if platform == "macos" else setup_layout.POSIX_LAUNCHERS
+        return setup_layout.POSIX_LAUNCHERS
 
     def run_setup(self, root, platform):
         # Exercise the exact setup entrypoint used by both installers, with
@@ -173,8 +173,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(device.read_bytes(), profile)
 
     def test_setup_exposes_only_selected_os_launchers_and_removes_foreign_installer(self):
-        all_launchers = (*setup_layout.WINDOWS_LAUNCHERS, *setup_layout.POSIX_LAUNCHERS,
-                         *setup_layout.MACOS_LAUNCHERS)
+        all_launchers = (*setup_layout.WINDOWS_LAUNCHERS, *setup_layout.POSIX_LAUNCHERS)
         for platform in setup_layout.PLATFORMS:
             with self.subTest(platform=platform), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp).resolve()
@@ -183,7 +182,6 @@ class LayoutTests(unittest.TestCase):
                     (root / name).write_text("old generated launcher", encoding="utf-8")
                 self.run_setup(root, platform)
                 expected = set(setup_layout.WINDOWS_LAUNCHERS if platform == "windows" else
-                               setup_layout.MACOS_LAUNCHERS if platform == "macos" else
                                setup_layout.POSIX_LAUNCHERS)
                 expected.add("install.bat" if platform == "windows" else "install.sh")
                 actual = {path.name for path in root.iterdir() if path.is_file()}
@@ -245,6 +243,8 @@ class LayoutTests(unittest.TestCase):
             (runtime / "python").chmod(0o755)
 
     def launch(self, script, *arguments, extra_env=None):
+        if script.name == "install.sh" and sys.platform != "linux" and "--platform" not in arguments:
+            arguments = ("--platform", "linux", *arguments)
         if os.name == "nt" and script.suffix == ".bat":
             # cmd /s /c needs an outer pair of quotes around the entire command,
             # in addition to quotes on the script path and individual args.
@@ -313,7 +313,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual((common.read_bytes(), device.read_bytes()), before)
             if os.name != "nt":
                 (root / "pip-failure").unlink()
-                for selected in ("linux", "steamos", "macos"):
+                for selected in ("linux", "steamos"):
                     with self.subTest(override=selected):
                         device.unlink()
                         result = self.launch(installer, "--platform", selected, extra_env=env)
@@ -367,7 +367,7 @@ class LayoutTests(unittest.TestCase):
             shutil.copytree(ROOT / "app", root / "app", ignore=shutil.ignore_patterns(".venv", "__pycache__"))
             setup_layout.install_launchers(root, self.native_platform())
             self.prepare_runtime(root)
-            suffix = ".bat" if os.name == "nt" else ".command" if sys.platform == "darwin" else ".sh"
+            suffix = ".bat" if os.name == "nt" else ".sh"
             for name, arguments in (("run" + suffix, ["--help"]),
                                     ("add_game" + suffix, ["--help"]),
                                     ("run" + suffix, ["--config-sync-only", "--help"])):
@@ -443,7 +443,7 @@ class LayoutTests(unittest.TestCase):
                          ("run.bat", ["--game", "with spaces"], "save_sync.py"),
                          ("run_ui.vbs", [], "gamemode_ui.py"))
             else:
-                suffix = ".command" if sys.platform == "darwin" else ".sh"
+                suffix = ".sh"
                 cases = (
                     ("run" + suffix, [], "save_sync.py"),
                     ("run" + suffix, ["--dry-run"], "save_sync.py"),

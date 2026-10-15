@@ -15,7 +15,7 @@ from .layout import managed_data_path
 from .retention import backup_retention_days
 
 
-PLATFORMS = {"windows": "Windows", "linux": "Linux", "steamos": "SteamOS", "macos": "macOS"}
+PLATFORMS = {"windows": "Windows", "linux": "Linux", "steamos": "SteamOS"}
 
 
 @dataclass(frozen=True)
@@ -103,7 +103,7 @@ def load_config(path: str | Path, device_path: str | Path | None = None) -> AppC
     runtime = _require_mapping(raw.get("runtime", {}), "runtime")
     platform_name = str(runtime.get("platform", "")).strip().lower()
     if platform_name not in PLATFORMS:
-        raise ConfigError("runtime.platform должен быть windows, linux, steamos или macos.")
+        raise ConfigError("runtime.platform должен быть windows, linux или steamos.")
     storage = _require_mapping(raw.get("storage", {}), "storage")
     legacy_mode = "local" if platform_name == "windows" else "sftp"
     storage_mode = str(storage.get("mode", legacy_mode)).strip().lower()

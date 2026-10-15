@@ -7,7 +7,7 @@ import sys
 
 
 class NotificationManager:
-    """Неблокирующие системные уведомления для Windows, Linux и macOS."""
+    """Неблокирующие системные уведомления для Windows и Linux/SteamOS."""
 
     WINDOWS_TIMEOUT_MS = 8000
 
@@ -22,8 +22,6 @@ class NotificationManager:
         try:
             if sys.platform.startswith("win"):
                 self._send_windows(title, message)
-            elif sys.platform == "darwin":
-                self._send_macos(title, message)
             else:
                 self._send_linux(title, message)
         except Exception as exc:
@@ -84,17 +82,6 @@ finally {
             close_fds=True,
         )
         self.logger.info("Запущено Windows-уведомление, pid=%s", process.pid)
-
-    def _send_macos(self, title: str, message: str) -> None:
-        script = "on run argv\n display notification (item 2 of argv) with title (item 1 of argv)\nend run"
-        process = subprocess.Popen(
-            ["osascript", "-e", script, str(title), str(message)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-        self.logger.info("Запущено macOS-уведомление, pid=%s", process.pid)
 
     def _send_linux(self, title: str, message: str) -> None:
         notify_send = shutil.which("notify-send")

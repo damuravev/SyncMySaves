@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import logging
+from contextlib import contextmanager
 import sys
 from copy import deepcopy
 from pathlib import Path
@@ -14,9 +16,15 @@ from core.yaml_edit import read_yaml, save_config
 from core.layout import prepare_layout
 
 from core.game_id import make_game_id
+from core.config import load_config, pin_legacy_device_settings, resolve_from_config
+from core.config_sync import exchange_catalogue
+from core.errors import SaveSyncError
+from core.lock import SingleInstanceLock
+from core.sftp_client import connect_sftp
+from core.transport_factory import create_shared_transport
 
-PLATFORMS = ("windows", "linux", "steamos", "macos")
-PLATFORM_NAMES = {"windows": "Windows", "linux": "Linux", "steamos": "SteamOS", "macos": "macOS"}
+PLATFORMS = ("windows", "linux", "steamos")
+PLATFORM_NAMES = {"windows": "Windows", "linux": "Linux", "steamos": "SteamOS"}
 
 
 def unique_id(base: str, games: dict) -> str:
@@ -148,13 +156,72 @@ def ensure_filter_template(item: dict) -> None:
             group.setdefault(rule_name, [])
 
 
+@contextmanager
+def catalogue_session(config_path: Path, device_argument: str | None):
+    """Refresh before the menu and publish edits while holding the sync lock."""
+    common = read_yaml(config_path)
+    sync_settings = common.get("config_sync", {}) or {}
+    if not isinstance(sync_settings, dict):
+        raise ValueError("Раздел config_sync должен быть YAML-объектом.")
+    if not bool(sync_settings.get("enabled", False)):
+        yield lambda: None
+        return
+    config = load_config(config_path, device_argument)
+    lock = resolve_from_config(config, str(config.section("runtime").get("lock_file", ".savesync.lock")))
+    logger = logging.getLogger("savesync.catalogue")
+    ssh = sftp = None
+    with SingleInstanceLock(lock):
+        try:
+            config = pin_legacy_device_settings(config)
+            if config.storage_mode == "sftp":
+                ssh, sftp = connect_sftp(config.section("sftp"), logger)
+            print("Получение общего каталога игр…")
+            config, _ = exchange_catalogue(config, sftp, logger)
+            known_games = set(config.common_raw.get("games", {}))
+
+            def publish():
+                updated = load_config(config_path, device_argument)
+                # Register new games without asking the user to create server folders.
+                for game_id in set(updated.common_raw.get("games", {})) - known_games:
+                    shared = create_shared_transport(updated, sftp, game_id)
+                    try:
+                        shared.make_parent_dirs(".savesync-directory")
+                    finally:
+                        if updated.storage_mode == "local":
+                            shared.close()
+                exchange_catalogue(updated, sftp, logger)
+                print("Каталог игр сохранён в общем хранилище.")
+
+            yield publish
+        finally:
+            try:
+                if sftp is not None:
+                    sftp.close()
+            finally:
+                if ssh is not None:
+                    ssh.close()
+
+
 def main() -> int:
     args = parse_args()
     try:
         config_path = Path(args.config).expanduser().resolve() if args.config else prepare_layout()
-    except (OSError, RuntimeError) as exc:
-        print(str(exc), file=sys.stderr)
+        from core.connection_setup import ensure_connection_setup
+        ensure_connection_setup(config_path, args.device_config)
+        with catalogue_session(config_path, args.device_config) as publish:
+            result = edit_game(args, config_path)
+            if result == 0:
+                publish()
+            return result
+    except (OSError, ValueError, YAMLError, SaveSyncError, EOFError) as exc:
+        print(f"Не удалось настроить игру: {exc}\nПроверьте подключение и повторите запуск. Уже сохранённые настройки остаются на устройстве.", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("Настройка отменена.")
+        return 1
+
+
+def edit_game(args, config_path: Path) -> int:
     if not config_path.is_file():
         print(f"Конфиг не найден: {config_path}", file=sys.stderr)
         return 1
@@ -177,7 +244,7 @@ def main() -> int:
         device = read_yaml(device_path)
         original_device = deepcopy(device)
         if platform is None:
-            raise ValueError("Укажите runtime.platform в локальном device.yaml: windows, linux, steamos или macos.")
+            raise ValueError("Укажите runtime.platform в локальном device.yaml: windows, linux или steamos.")
         runtime = device.setdefault("runtime", {})
         if not isinstance(runtime, dict):
             raise ValueError("Раздел runtime в device.yaml должен быть YAML-объектом.")

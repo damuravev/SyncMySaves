@@ -8,7 +8,7 @@ set +e
 
 target="$1"
 shift
-"$target" "$@"
+bash "$target" "$@"
 exit_code=$?
 
 echo

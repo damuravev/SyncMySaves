@@ -8,7 +8,7 @@ from pathlib import Path
 from core.backup import BackupManager
 from core.config import PLATFORMS, load_config, pin_legacy_device_settings, resolve_from_config
 from core.config_history import archive_legacy_config_backups, cleanup_config_history
-from core.config_sync import sync_common_config
+from core.config_sync import exchange_catalogue
 from core.errors import SaveSyncError, TransportError
 from core.file_filter import FileSelector
 from core.lock import SingleInstanceLock
@@ -20,7 +20,7 @@ from core.retention import backup_retention_days
 from core.sftp_client import connect_sftp
 from core.sync_engine import SyncEngine
 from core.state import StateStore
-from core.transport_factory import (create_comparison_cache, create_game_transports, create_shared_transport,
+from core.transport_factory import (create_comparison_cache, create_game_transports,
                                     game_local_path, game_state_scope)
 
 
@@ -62,7 +62,11 @@ def describe_config_sync(direction: str, dry_run: bool) -> str:
 def main() -> int:
     args = parse_args()
     try:
-        config = load_config(args.config or prepare_layout(), args.device_config)
+        config_path = Path(args.config).expanduser().resolve() if args.config else prepare_layout()
+        from core.connection_setup import ensure_connection_setup
+        ensure_connection_setup(config_path, args.device_config,
+                                allow_prompt=not (args.ui_mode or args.dry_run or args.test_notification))
+        config = load_config(config_path, args.device_config)
     except Exception as exc:
         message = f"Ошибка загрузки конфига: {exc}"
         print(message, file=sys.stderr)
@@ -102,39 +106,10 @@ def main() -> int:
             if config.storage_mode == "sftp":
                 sftp_ssh, sftp_client = connect_sftp(config.section("sftp"), logger)
 
-            config_sync = config.section("config_sync")
-            config_sync_enabled = bool(config_sync.get("enabled", False))
-            if args.config_sync_only and not config_sync_enabled:
-                raise SaveSyncError("Включите config_sync.enabled: true в общем config.yaml.")
-            config_direction = "none"
-            if config_sync_enabled:
-                if config.device_config_path is None:
-                    raise SaveSyncError("Для config_sync нужен отдельный device.yaml, чтобы роль и секреты не синхронизировались.")
-                common_sftp = config.common_raw.get("sftp", {}) or {}
-                if isinstance(common_sftp, dict) and common_sftp.get("auth"):
-                    raise SaveSyncError("Перенесите sftp.auth из общего config.yaml в локальный device.yaml перед включением config_sync.")
-                local_name = PLATFORMS[config.platform]
-                progress({
-                    "phase": "config", "game": "Общий config.yaml",
-                    "direction": f"{local_name} ↔ общее хранилище",
-                    "message": "Сравнение общего конфига…",
-                })
-                shared_config = create_shared_transport(config, sftp_client, str(config_sync.get("directory", ".savesync")))
-                try:
-                    config_direction = sync_common_config(
-                        config.config_path, shared_config, str(config_sync.get("filename", "config.yaml")),
-                        float(config.section("sync").get("mtime_tolerance_seconds", 2)),
-                        config.dry_run or args.dry_run, logger,
-                        retention_days=backup_retention_days(config.raw),
-                    )
-                finally:
-                    if config.storage_mode == "local":
-                        shared_config.close()
-                if config_direction == "download" and not (config.dry_run or args.dry_run):
-                    previous_mode = config.storage_mode
-                    config = load_config(config.config_path, args.device_config)
-                    if config.storage_mode != previous_mode:
-                        raise SaveSyncError("Общий конфиг изменил storage.mode; перезапустите SaveSync.")
+            config, config_direction = exchange_catalogue(
+                config, sftp_client, logger, config.dry_run or args.dry_run,
+                progress=progress, required=args.config_sync_only,
+            )
 
             backup_cfg = config.section("backup")
             retention_days = backup_retention_days(config.raw)

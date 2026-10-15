@@ -62,8 +62,8 @@ class SftpClientTests(unittest.TestCase):
             self.assertEqual(client.connect.call_args.kwargs["passphrase"], "test-passphrase")
             self.assertNotIn("password", client.connect.call_args.kwargs)
 
-    def test_linux_and_macos_keep_paramiko_socket_creation(self):
-        for platform in ("linux", "darwin"):
+    def test_linux_keeps_paramiko_socket_creation(self):
+        for platform in ("linux",):
             with self.subTest(platform=platform), connection_mocks(platform) as (sock, client, sftp, create, _, _):
                 self.assertEqual(connect_sftp(SETTINGS, Mock()), (client, sftp))
                 create.assert_not_called()

@@ -9,10 +9,9 @@ from core.layout import ROOT, prepare_layout
 from core.yaml_edit import read_yaml, save_config
 
 
-PLATFORMS = ("windows", "linux", "steamos", "macos")
+PLATFORMS = ("windows", "linux", "steamos")
 WINDOWS_LAUNCHERS = ("run.bat", "add_game.bat", "run_ui.vbs")
 POSIX_LAUNCHERS = ("run.sh", "add_game.sh", "run_ui.sh")
-MACOS_LAUNCHERS = ("run.command", "add_game.command", "run_ui.command")
 
 
 def create_device_config(config, template, device, platform: str) -> None:
@@ -49,6 +48,8 @@ def create_device_config(config, template, device, platform: str) -> None:
                     "path": path,
                     "enabled": bool(item.get("enabled", True)),
                 }
+    if common.get("paths") or common.get("sftp", {}).get("host"):
+        settings["setup"]["configured"] = True
     save_config(device, settings, filter_hints=False)
 
 
@@ -60,7 +61,7 @@ def install_launchers(root, platform: str) -> None:
         directory = "windows"
     else:
         sources = POSIX_LAUNCHERS
-        targets = MACOS_LAUNCHERS if platform == "macos" else POSIX_LAUNCHERS
+        targets = POSIX_LAUNCHERS
         directory = "posix"
     source_dir = root / "app" / "launchers" / directory
     # Validate before changing the user's root folder. A damaged download must
@@ -73,7 +74,7 @@ def install_launchers(root, platform: str) -> None:
         shutil.copy2(source_dir / source, destination)
         if platform != "windows":
             destination.chmod(destination.stat().st_mode | 0o111)
-    for name in (*WINDOWS_LAUNCHERS, *POSIX_LAUNCHERS, *MACOS_LAUNCHERS):
+    for name in (*WINDOWS_LAUNCHERS, *POSIX_LAUNCHERS):
         if name not in targets:
             (root / name).unlink(missing_ok=True)
     foreign_installer = "install.sh" if platform == "windows" else "install.bat"
@@ -104,7 +105,7 @@ def main() -> None:
             shutil.copy2(template, device)
     install_launchers(ROOT, args.platform)
     print("Настройки: config/; журналы, состояние и резервные копии: data/.")
-    print("Установка готова. Для первого подключения настройте config/device.yaml и config/config.yaml.")
+    print("Установка готова. Откройте add_game двойным щелчком: программа поможет настроить подключение и выбрать игры.")
 
 
 if __name__ == "__main__":

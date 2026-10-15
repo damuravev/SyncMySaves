@@ -4,7 +4,6 @@ set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 platform=""
 case "$(uname -s)" in
-    Darwin) platform=macos ;;
     Linux)
         platform=linux
         if [[ -f /etc/os-release ]]; then
@@ -19,7 +18,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --platform)
             if [[ $# -lt 2 ]]; then
-                echo "[ERROR] --platform requires linux, steamos or macos." >&2
+                echo "[ERROR] --platform requires linux or steamos." >&2
                 exit 2
             fi
             platform="$2"
@@ -27,7 +26,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         --platform=*) platform="${1#*=}"; shift ;;
         -h|--help)
-            echo "Usage: bash install.sh [--platform linux|steamos|macos]"
+            echo "Usage: bash install.sh [--platform linux|steamos]"
             echo "The operating system is detected automatically."
             exit 0
             ;;
@@ -35,12 +34,9 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 case "$platform" in
-    linux|steamos|macos) ;;
-    *) echo "[ERROR] Use --platform linux, steamos or macos." >&2; exit 2 ;;
+    linux|steamos) ;;
+    *) echo "[ERROR] This installer supports Linux and SteamOS." >&2; exit 2 ;;
 esac
-if [[ -z "${SAVESYNC_TERMINAL:-}" && ! -t 0 ]] && command -v konsole >/dev/null 2>&1; then
-    exec konsole -e env SAVESYNC_TERMINAL=1 bash "$root/app/launchers/terminal_wrapper.sh" "$root/app/installers/unix.sh" --platform "$platform"
-fi
 
 cd -- "$root"
 

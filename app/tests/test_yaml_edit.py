@@ -54,7 +54,6 @@ games:
       windows: ['C:/Shared/Saves', 'D:/Shared/Saves']
       linux: ['/home/player/shared']
       steamos: ['/home/deck/shared']
-      macos: ['/Users/player/Shared']
 """, encoding="utf-8")
 
     def write_device(self, platform="windows", games="{}", path=None):
@@ -125,7 +124,7 @@ games:
         self.assertEqual(result, 0)
         self.assertEqual(read_yaml(device)["games"]["shared"]["path"], "/home/player/shared")
         self.assertIn("/home/player/shared", output)
-        for other in ("C:/Shared", "/home/deck/shared", "/Users/player/Shared"):
+        for other in ("C:/Shared", "/home/deck/shared", "/home/player/Shared"):
             self.assertNotIn(other, output)
 
     def test_connected_games_can_change_path_and_select_another_hint(self):
@@ -138,12 +137,12 @@ games:
 
     def test_new_game_prompts_for_only_local_path(self):
         self.write_catalog()
-        device = self.write_device(platform="macos")
-        result, _ = self.run_wizard(answers=["0", "New macOS Game", "/Users/user/Saves"])
+        device = self.write_device(platform="linux")
+        result, _ = self.run_wizard(answers=["0", "New Linux Game", "/home/user/Saves"])
         self.assertEqual(result, 0)
         game_id = next(key for key in read_yaml(device)["games"] if key != "shared")
         catalog = read_yaml(self.config)["games"][game_id]
-        self.assertEqual(catalog["path_templates"], {"macos": ["/Users/user/Saves"]})
+        self.assertEqual(catalog["path_templates"], {"linux": ["/home/user/Saves"]})
 
     def test_private_path_never_enters_shared_catalog(self):
         self.write_catalog()
@@ -165,17 +164,17 @@ games:
         self.write_catalog()
         device = self.write_device(platform="linux")
         result, _ = self.run_wizard("--game-id", "shared", "--linux", "/mnt/local-saves",
-                                    "--macos", "/Users/another/Saves", "--windows", "E:/Saves")
+                                    "--steamos", "/home/another/Saves", "--windows", "E:/Saves")
         self.assertEqual(result, 0)
         local = read_yaml(device)["games"]["shared"]
         self.assertEqual(local, {"path": "/mnt/local-saves", "enabled": True})
         templates = read_yaml(self.config)["games"]["shared"]["path_templates"]
         self.assertIn("/mnt/local-saves", templates["linux"])
-        self.assertIn("/Users/another/Saves", templates["macos"])
+        self.assertIn("/home/another/Saves", templates["steamos"])
         self.assertIn("E:/Saves", templates["windows"])
 
     def test_all_supported_platforms_are_detected_from_local_device(self):
-        for platform in ("windows", "linux", "steamos", "macos"):
+        for platform in ("windows", "linux", "steamos"):
             with self.subTest(platform=platform):
                 self.write_device(platform=platform)
                 self.assertEqual(detect_platform(read_yaml(self.config), self.config, None), platform)

@@ -17,9 +17,6 @@ history/
 /run.sh
 /add_game.sh
 /run_ui.sh
-/run.command
-/add_game.command
-/run_ui.command
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
