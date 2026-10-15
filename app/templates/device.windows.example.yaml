@@ -38,11 +38,11 @@ logging:
 backup:
   directory: ./backups
 
-# Уведомления включаются отдельно на каждом устройстве.
+# Уведомления включены; их можно отключить отдельно на этом устройстве.
 notifications:
-  success: false
-  warning: false
-  error: false
+  success: true
+  warning: true
+  error: true
 
 # Пусто — игры на этом устройстве ещё не выбраны. Запустите add_game.bat.
 games: {}

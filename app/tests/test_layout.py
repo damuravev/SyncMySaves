@@ -111,7 +111,7 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual(settings["logging"], {"directory": "custom-logs"})
                 self.assertNotIn("level", settings["logging"])
                 self.assertEqual(load_config(common).section("logging")["level"], "DEBUG")
-                self.assertEqual(settings["notifications"], {"warning": False, **legacy["notifications"]})
+                self.assertEqual(settings["notifications"], {"warning": True, **legacy["notifications"]})
                 for key in ("host", "port", "username"):
                     self.assertNotIn(key, settings["sftp"])
                     self.assertEqual(load_config(common).section("sftp")[key], legacy["sftp"][key])
