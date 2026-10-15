@@ -8,7 +8,7 @@ from .transport import Transport
 from .verifier import sha256_file
 from .config_history import archive_config, archive_legacy_config_backups, cleanup_config_history
 from .retention import DEFAULT_RETENTION_DAYS
-from .config import PLATFORMS, load_config
+from .config import PLATFORMS, load_config, sanitize_common_config
 from .errors import SaveSyncError, TransportError
 from .retention import backup_retention_days
 from .transport_factory import create_shared_transport
@@ -42,6 +42,9 @@ def exchange_catalogue(config, sftp_client, logger, dry_run=False, progress=None
             shared.close()
     if direction == "download" and not dry_run:
         previous_mode = config.storage_mode
+        # The server may still carry a catalogue from a release which shared
+        # connection paths. Never import another device's root into this one.
+        sanitize_common_config(config.config_path)
         config = load_config(config.config_path, config.device_config_path)
         if config.storage_mode != previous_mode:
             raise SaveSyncError("Изменился способ подключения к хранилищу. Повторите запуск.")

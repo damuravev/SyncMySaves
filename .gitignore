@@ -171,6 +171,7 @@ activemq-data/
 .env
 .envrc
 .venv
+/app/.runtime-backups/
 env/
 venv/
 ENV/

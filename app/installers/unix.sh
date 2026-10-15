@@ -42,35 +42,11 @@ cd -- "$root"
 
 echo "[SaveSync] Installing for $platform..."
 
-if ! command -v python3 >/dev/null 2>&1; then
-    echo "[ERROR] python3 was not found." >&2
-    exit 1
-fi
-
-if [ ! -x "app/.venv/bin/python" ]; then
-    echo "[SaveSync] Creating app/.venv..."
-    if ! python3 -m venv app/.venv; then
-        echo "[ERROR] Failed to create app/.venv." >&2
-        echo "Install Python 3.10 or newer with its venv module." >&2
-        echo "On Ubuntu/Debian: sudo apt install python3 python3-venv" >&2
-        exit 1
+# Bootstrap uses only the standard library, even if the default Python is too new.
+for bootstrap in python3 python3.14 python3.13 python3.12 python3.11 python3.10 python; do
+    if command -v "$bootstrap" >/dev/null 2>&1; then
+        exec "$bootstrap" app/install_runtime.py --platform "$platform"
     fi
-else
-    echo "[SaveSync] Existing app/.venv found."
-fi
-
-echo "[SaveSync] Updating pip..."
-app/.venv/bin/python -m pip install --upgrade pip
-
-if app/.venv/bin/python -m pip show pygame >/dev/null 2>&1; then
-    echo "[SaveSync] Replacing legacy pygame with pygame-ce..."
-    app/.venv/bin/python -m pip uninstall -y pygame
-fi
-
-echo "[SaveSync] Installing dependencies..."
-app/.venv/bin/python -m pip install -r app/requirements.txt
-
-app/.venv/bin/python app/setup_layout.py --platform "$platform"
-
-echo
-echo "[SaveSync] Installation completed successfully."
+done
+echo "[ERROR] Python was not found. Install Python 3.10-3.14 with its venv module." >&2
+exit 1

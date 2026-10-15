@@ -187,6 +187,28 @@ def resolve_from_config(config: AppConfig, value: str) -> Path:
     return managed_data_path(config.config_dir, value)
 
 
+def sanitize_common_config(path: Path) -> bool:
+    """Remove legacy device settings without making an old catalogue newer."""
+    from .yaml_edit import read_yaml, save_config
+
+    common = read_yaml(path)
+    changed = False
+    for section in ("runtime", "storage", "paths", "sftp", "logging", "notifications", "setup"):
+        if section in common:
+            del common[section]
+            changed = True
+    backup = common.get("backup", {})
+    if isinstance(backup, dict) and "directory" in backup:
+        del backup["directory"]
+        changed = True
+    if changed:
+        original = path.stat()
+        save_config(path, common)
+        # A formatting/migration write must not win over a newer server catalogue.
+        os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+    return changed
+
+
 def pin_legacy_device_settings(config: AppConfig) -> AppConfig:
     """Capture old device settings before a shared catalogue can replace them."""
     if config.device_config_path is None:
@@ -222,7 +244,10 @@ def pin_legacy_device_settings(config: AppConfig) -> AppConfig:
             if path:
                 games[game_id] = {"path": path, "enabled": bool(item.get("enabled", True))}
         device["games"] = games
-    if device == original:
-        return config
-    save_config(config.device_config_path, device, filter_hints=False)
-    return load_config(config.config_path, config.device_config_path)
+    device_changed = device != original
+    if device_changed:
+        save_config(config.device_config_path, device, filter_hints=False)
+    common_changed = sanitize_common_config(config.config_path)
+    if device_changed or common_changed:
+        return load_config(config.config_path, config.device_config_path)
+    return config

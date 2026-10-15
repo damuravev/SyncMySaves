@@ -1,12 +1,12 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions DisableDelayedExpansion
 call "%~dp0app\launchers\runtime.bat"
 if errorlevel 1 goto :fail
-"%SAVESYNC_PYTHON%" app\save_sync.py %*
+"%SAVESYNC_PYTHON%" "%SAVESYNC_ROOT%\app\save_sync.py" %*
 set "SAVESYNC_EXIT=%errorlevel%"
 if "%SAVESYNC_EXIT%"=="0" (
     echo.
-    echo [SaveSync] Окно закроется через 5 секунд.
+    echo [SaveSync] This window will close in 5 seconds.
     timeout /t 5 /nobreak >nul
 ) else (
     pause

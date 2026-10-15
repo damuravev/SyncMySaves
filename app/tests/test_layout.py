@@ -202,6 +202,21 @@ class LayoutTests(unittest.TestCase):
             self.assertTrue((root / "run.bat").exists())
             self.assertTrue((root / "install.bat").exists())
 
+    def test_windows_launchers_are_ascii_crlf_even_when_sources_have_lf(self):
+        with tempfile.TemporaryDirectory(prefix="save sync игры ") as tmp:
+            root = Path(tmp).resolve()
+            shutil.copytree(ROOT / "app/launchers", root / "app/launchers")
+            for name in setup_layout.WINDOWS_LAUNCHERS:
+                source = root / "app/launchers/windows" / name
+                source.write_bytes(source.read_bytes().replace(b"\r\n", b"\n"))
+            setup_layout.install_launchers(root, "windows")
+            for name in setup_layout.WINDOWS_LAUNCHERS:
+                data = (root / name).read_bytes()
+                self.assertTrue(data.isascii(), name)
+                self.assertFalse(data.startswith(b"\xef\xbb\xbf"), name)
+                self.assertNotIn(b"\n", data.replace(b"\r\n", b""), name)
+            self.assertIn(b'"%SAVESYNC_ROOT%\\app\\save_sync.py"', (root / "run.bat").read_bytes())
+
     def test_reinstall_preserves_existing_device_bytes_and_selected_scan_mode(self):
         for platform in setup_layout.PLATFORMS:
             for channels in (None, 1, 2, 4, 8):
@@ -304,8 +319,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual((common.read_bytes(), device.read_bytes()), before)
             commands = [json.loads(line) for line in (root / "pip-commands.jsonl").read_text().splitlines()]
             self.assertTrue(all(command[0] == str(root) for command in commands))
-            self.assertIn([str(root), "install", "-r", "app/requirements.txt" if os.name != "nt" else
-                           "app\\requirements.txt"], commands)
+            self.assertIn([str(root), "install", "--only-binary=:all:", "-r", "app/requirements.txt"], commands)
             (root / "pip-failure").touch()
             result = self.launch(installer, extra_env=env)
             self.assertNotEqual(result.returncode, 0)
@@ -362,7 +376,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(managed_data_path(directory, "./state"), directory / "state")
 
     def test_launchers_work_from_another_directory_and_with_spaces(self):
-        with tempfile.TemporaryDirectory(prefix="save sync ") as tmp:
+        with tempfile.TemporaryDirectory(prefix="save sync игры ") as tmp:
             root = Path(tmp).resolve()
             shutil.copytree(ROOT / "app", root / "app", ignore=shutil.ignore_patterns(".venv", "__pycache__"))
             setup_layout.install_launchers(root, self.native_platform())

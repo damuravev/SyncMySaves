@@ -66,12 +66,23 @@ def install_launchers(root, platform: str) -> None:
     source_dir = root / "app" / "launchers" / directory
     # Validate before changing the user's root folder. A damaged download must
     # not remove the previous working launchers or installer.
-    for source in sources:
+    prepared = []
+    for source, target in zip(sources, targets):
         if not (source_dir / source).is_file():
             raise FileNotFoundError(f"Отсутствует файл запуска: {source_dir / source}")
-    for source, target in zip(sources, targets):
+        data = None
+        if platform == "windows":
+            # Batch files must not depend on the checkout's line endings or
+            # cmd.exe interpreting UTF-8 text while its code page changes.
+            text = (source_dir / source).read_text(encoding="ascii")
+            data = text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r\n").encode("ascii")
+        prepared.append((source, target, data))
+    for source, target, data in prepared:
         destination = root / target
-        shutil.copy2(source_dir / source, destination)
+        if data is not None:
+            destination.write_bytes(data)
+        else:
+            shutil.copy2(source_dir / source, destination)
         if platform != "windows":
             destination.chmod(destination.stat().st_mode | 0o111)
     for name in (*WINDOWS_LAUNCHERS, *POSIX_LAUNCHERS):

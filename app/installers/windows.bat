@@ -1,58 +1,35 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
 set "PYTHONUTF8=1"
+set "PYTHONIOENCODING=utf-8"
+set "PYTHON_MANAGER_AUTOMATIC_INSTALL=false"
+set "PYLAUNCHER_ALLOW_INSTALL="
 cd /d "%~dp0..\.."
 
-echo [SaveSync] Installing for Windows...
-
 where py >nul 2>&1
-if %errorlevel%==0 (
-    set "SAVESYNC_INSTALL_PYTHON=py"
-) else (
-    where python >nul 2>&1
-    if errorlevel 1 (
-        echo [ERROR] Python was not found.
-        echo Install Python 3.10 or newer and enable "Add Python to PATH".
-        pause
-        exit /b 1
-    )
-    set "SAVESYNC_INSTALL_PYTHON=python"
-)
+if not errorlevel 1 goto :use_py
+where python >nul 2>&1
+if not errorlevel 1 goto :use_python
+echo [ERROR] Python was not found.
+echo Install standard Python 3.14 from https://www.python.org/downloads/windows/
+echo Then open install.bat again.
+goto :fail
 
-if not exist "app\.venv\Scripts\python.exe" (
-    echo [SaveSync] Creating app\.venv...
-    %SAVESYNC_INSTALL_PYTHON% -m venv app\.venv
-    if errorlevel 1 goto :fail
-) else (
-    echo [SaveSync] Existing app\.venv found.
-)
+:use_py
+py app\install_runtime.py --platform windows
+if errorlevel 1 goto :fail
+goto :done
 
-echo [SaveSync] Updating pip...
-"app\.venv\Scripts\python.exe" -m pip install --upgrade pip
+:use_python
+python app\install_runtime.py --platform windows
 if errorlevel 1 goto :fail
 
-"app\.venv\Scripts\python.exe" -m pip show pygame >nul 2>&1
-if not errorlevel 1 (
-    echo [SaveSync] Replacing legacy pygame with pygame-ce...
-    "app\.venv\Scripts\python.exe" -m pip uninstall -y pygame
-    if errorlevel 1 goto :fail
-)
-
-echo [SaveSync] Installing dependencies...
-"app\.venv\Scripts\python.exe" -m pip install -r app\requirements.txt
-if errorlevel 1 goto :fail
-
-"app\.venv\Scripts\python.exe" app\setup_layout.py --platform windows
-if errorlevel 1 goto :fail
-
-echo.
-echo [SaveSync] Installation completed successfully.
+:done
 pause
 exit /b 0
 
 :fail
-echo.
-echo [ERROR] Installation failed.
+echo [ERROR] Installation did not complete. See the message above.
 pause
 exit /b 1
