@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
@@ -9,6 +10,7 @@ from unittest.mock import Mock, patch
 import yaml
 
 from core.config import load_config
+from core.sync_engine import SyncStats
 from core.transport_factory import create_game_transports, game_state_scope
 from save_sync import main
 
@@ -43,6 +45,61 @@ class MultiDeviceTests(unittest.TestCase):
     def run_sync(self, path, *args):
         with patch("sys.argv", ["save_sync", "--config", str(path), *args]), patch("builtins.print"):
             self.assertEqual(main(), 0)
+
+    def sync_result(self, path, *args, expected_code=0):
+        result_file = self.root / "result.json"
+        with patch("sys.argv", ["save_sync", "--config", str(path), "--result-file", str(result_file), *args]), \
+                patch("save_sync.NotificationManager") as notifications:
+            self.assertEqual(main(), expected_code)
+        result = json.loads(result_file.read_text(encoding="utf-8"))
+        notifications.return_value.send.assert_called_once_with(result["status"], "SaveSync", result["message"])
+        return result["message"]
+
+    def test_summary_counts_changed_games_once_and_separates_unchanged_and_skipped(self):
+        changed, unchanged = self.root / "changed", self.root / "unchanged"
+        changed.mkdir()
+        unchanged.mkdir()
+        for name in ("slot1.sav", "slot2.sav"):
+            (changed / name).write_text("new save")
+        path = self.device("summary", "linux", {
+            "changed": {"path": str(changed)}, "unchanged": {"path": str(unchanged)},
+            "missing": {"path": str(self.root / "missing")}, "disabled": {"enabled": False},
+        }, common={"games": {name: {} for name in ("changed", "unchanged", "missing", "disabled", "unbound")}})
+        self.assertEqual(self.sync_result(path), "Обновлено игр: 1. Пропущено: 3. Обновлено файлов: 2.")
+        self.assertEqual(self.sync_result(path), "Обновлено игр: 0. Пропущено: 3. Обновлено файлов: 0.")
+
+    def test_summary_counts_a_game_with_only_deletions(self):
+        local = self.root / "local"
+        local.mkdir()
+        save = local / "save.sav"
+        save.write_text("save")
+        path = self.device("deletion-summary", "linux", {"a": {"path": str(local)}}, common={
+            "games": {"a": {}}, "sync": {"delete_missing_files": True}})
+        self.sync_result(path)
+        save.unlink()
+        self.assertEqual(self.sync_result(path), "Обновлено игр: 1. Пропущено: 0. Обновлено файлов: 0.")
+        self.assertFalse((self.shared / "a/save.sav").exists())
+        self.assertEqual(self.sync_result(path), "Обновлено игр: 0. Пропущено: 0. Обновлено файлов: 0.")
+
+    def test_warning_summary_includes_partial_updates_skips_and_errors(self):
+        local = self.root / "local"
+        local.mkdir()
+        path = self.device("warning-summary", "linux", {
+            name: {"path": str(local)} for name in ("partial", "deleted", "failed")
+        }, common={"games": {name: {} for name in ("partial", "deleted", "failed", "unbound")}})
+        with patch("save_sync.SyncEngine.sync_game", side_effect=[
+                SyncStats(copied=2, failed=1), SyncStats(deleted=1), SyncStats(failed=1)]):
+            self.assertEqual(self.sync_result(path, expected_code=2),
+                             "Обновлено игр: 2. Пропущено: 1. Обновлено файлов: 2. Ошибок: 2.")
+
+    def test_dry_run_summary_describes_planned_updates_without_copying(self):
+        local = self.root / "local"
+        local.mkdir()
+        (local / "save.sav").write_text("save")
+        path = self.device("preview-summary", "linux", {"a": {"path": str(local)}}, common={"games": {"a": {}}})
+        self.assertEqual(self.sync_result(path, "--dry-run"),
+                         "Пробный запуск. Будет обновлено игр: 1. Пропущено: 0. Будет обновлено файлов: 1.")
+        self.assertFalse((self.shared / "a/save.sav").exists())
 
     def test_five_devices_choose_independent_subsets_and_same_os_paths(self):
         platforms = ("windows", "windows", "linux", "steamos", "linux")

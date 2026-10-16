@@ -146,7 +146,7 @@ def load_config(path: str | Path, device_path: str | Path | None = None) -> AppC
         if not active_path and legacy_paths:
             active_path = str(item.get(platform_name, "")).strip()
         if not active_path:
-            skipped.append((game_id, "не подключена на этом устройстве; используйте add_game"))
+            skipped.append((game_id, "не подключена на этом устройстве; используйте manage_games"))
             continue
         filters = _require_mapping(item.get("filters", {}), f"games.{game_id}.filters")
         try:

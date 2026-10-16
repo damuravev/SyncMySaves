@@ -17,7 +17,7 @@ from core.local_transport import LocalTransport
 from core.retention import backup_retention_days
 from core.yaml_edit import read_yaml, save_config
 from save_sync import main
-from add_game import main as add_game
+from manage_games import main as manage_games
 
 
 class RetentionTests(unittest.TestCase):
@@ -62,8 +62,8 @@ class RetentionTests(unittest.TestCase):
                           "games: {game: {path: 'C:/Saves', enabled: true}}\n")
         recent = self.version(45, "device")
         expired = self.version(61, "device")
-        with patch("sys.argv", ["add_game", "--config", str(self.config), "--game-id", "game", "--disable"]):
-            self.assertEqual(add_game(), 0)
+        with patch("sys.argv", ["manage_games", "--config", str(self.config), "--game-id", "game", "--disable"]):
+            self.assertEqual(manage_games(), 0)
         self.assertTrue(recent.exists())
         self.assertFalse(expired.exists())
         self.assertNotIn("backup", read_yaml(device))

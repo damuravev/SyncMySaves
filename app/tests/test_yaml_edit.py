@@ -7,7 +7,7 @@ from pathlib import Path
 from contextlib import redirect_stdout, redirect_stderr
 from unittest.mock import patch
 
-from add_game import main, ensure_filter_template, detect_platform
+from manage_games import main, ensure_filter_template, detect_platform
 from core.config_sync import sync_common_config
 from core.local_transport import LocalTransport
 from core.yaml_edit import read_yaml, save_config
@@ -40,7 +40,7 @@ games:
 
     def run_wizard(self, *arguments, answers=None):
         output = io.StringIO()
-        with redirect_stdout(output), redirect_stderr(output), patch("sys.argv", ["add_game", "--config", str(self.config), *arguments]), \
+        with redirect_stdout(output), redirect_stderr(output), patch("sys.argv", ["manage_games", "--config", str(self.config), *arguments]), \
                 patch("builtins.input", side_effect=AssertionError("Unexpected prompt") if answers is None else answers):
             result = main()
         return result, output.getvalue()
@@ -63,10 +63,10 @@ games:
 
     def test_add_and_update_preserve_user_comments_and_quotes(self):
         output = io.StringIO()
-        with redirect_stdout(output), patch("sys.argv", ["add_game", "--config", str(self.config), "--name", "New Game",
+        with redirect_stdout(output), patch("sys.argv", ["manage_games", "--config", str(self.config), "--name", "New Game",
                                 "--windows", "C:\\Saves", "--steamos", ""]):
             self.assertEqual(main(), 0)
-        with redirect_stdout(output), patch("sys.argv", ["add_game", "--config", str(self.config), "--game-id", "old",
+        with redirect_stdout(output), patch("sys.argv", ["manage_games", "--config", str(self.config), "--game-id", "old",
                                 "--windows", "C:\\Old"]):
             self.assertEqual(main(), 0)
         self.assertIn("Игра добавлена: New Game", output.getvalue())

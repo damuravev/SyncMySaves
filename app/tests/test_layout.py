@@ -195,7 +195,8 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(device.read_bytes(), profile)
 
     def test_setup_exposes_only_selected_os_launchers_and_removes_foreign_installer(self):
-        all_launchers = (*setup_layout.WINDOWS_LAUNCHERS, *setup_layout.POSIX_LAUNCHERS)
+        all_launchers = (*setup_layout.WINDOWS_LAUNCHERS, *setup_layout.POSIX_LAUNCHERS,
+                         *setup_layout.LEGACY_LAUNCHERS)
         for platform in setup_layout.PLATFORMS:
             with self.subTest(platform=platform), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp).resolve()
@@ -215,14 +216,16 @@ class LayoutTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             shutil.copytree(ROOT / "app/launchers", root / "app/launchers")
-            (root / "app/launchers/posix/add_game.sh").unlink()
-            for name in ("install.bat", "run.bat", "run.sh"):
+            (root / "app/launchers/posix/manage_games.sh").unlink()
+            for name in ("install.bat", "run.bat", "run.sh", *setup_layout.LEGACY_LAUNCHERS):
                 (root / name).write_text(name, encoding="utf-8")
             with self.assertRaises(FileNotFoundError):
                 setup_layout.install_launchers(root, "linux")
             self.assertEqual((root / "run.sh").read_text(), "run.sh")
             self.assertTrue((root / "run.bat").exists())
             self.assertTrue((root / "install.bat").exists())
+            for name in setup_layout.LEGACY_LAUNCHERS:
+                self.assertEqual((root / name).read_text(), name)
 
     def test_windows_launchers_are_ascii_crlf_even_when_sources_have_lf(self):
         with tempfile.TemporaryDirectory(prefix="save sync игры ") as tmp:
@@ -405,7 +408,7 @@ class LayoutTests(unittest.TestCase):
             self.prepare_runtime(root)
             suffix = ".bat" if os.name == "nt" else ".sh"
             for name, arguments in (("run" + suffix, ["--help"]),
-                                    ("add_game" + suffix, ["--help"]),
+                                    ("manage_games" + suffix, ["--help"]),
                                     ("run" + suffix, ["--config-sync-only", "--help"])):
                 result = self.launch(root / name, *arguments)
                 self.assertEqual(result.returncode, 0, result.stderr)

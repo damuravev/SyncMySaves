@@ -38,7 +38,7 @@ def unique_id(base: str, games: dict) -> str:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Подключить игру и выбрать путь к сохранениям на этом устройстве")
+    parser = argparse.ArgumentParser(description="Управление играми: подключение, изменение пути и отключение на этом устройстве")
     parser.add_argument("--config", default=None)
     parser.add_argument("--device-config", default=None)
     parser.add_argument("--game-id", help="Подключить или изменить существующую игру по ID")

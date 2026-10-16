@@ -37,7 +37,7 @@ def ensure_connection_setup(config_path: Path, device_argument: str | None = Non
     if device.get("setup", {}).get("configured", True):
         return
     if not allow_prompt:
-        raise ConfigError("Откройте add_game двойным щелчком и ответьте на вопросы о подключении.")
+        raise ConfigError("Откройте manage_games двойным щелчком и ответьте на вопросы о подключении.")
     settings = deepcopy(device)
     common = read_yaml(config_path)
     print("\nНастройка SaveSync. Команды вводить не нужно — ответьте на несколько вопросов.")

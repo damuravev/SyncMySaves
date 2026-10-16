@@ -150,7 +150,7 @@ def main() -> int:
                 progress_callback=progress,
             )
 
-            total_copied = total_failed = 0
+            total_copied = total_failed = updated_games = 0
             skipped_games = len(config.skipped_games)
             for game_id, reason in config.skipped_games:
                 logger.info("Игра %s пропущена: %s", game_id, reason)
@@ -158,7 +158,7 @@ def main() -> int:
             for game in config.games:
                 if not game_local_path(config, game).is_dir():
                     skipped_games += 1
-                    logger.warning("Игра %s пропущена: локальная папка отсутствует (%s). Создайте сохранение в игре или выберите путь через add_game.",
+                    logger.warning("Игра %s пропущена: локальная папка отсутствует (%s). Создайте сохранение в игре или выберите путь через manage_games.",
                                    game.name, game.local_path)
                     continue
                 available_games.append(game)
@@ -186,6 +186,8 @@ def main() -> int:
                     )
                     total_copied += stats.copied
                     total_failed += stats.failed
+                    if stats.copied or stats.deleted:
+                        updated_games += 1
                     if stats.failed == 0 and not (config.dry_run or args.dry_run) and stats.final_paths is not None:
                         state.save_paths(scope, game.game_id, stats.final_paths)
                 finally:
@@ -194,15 +196,21 @@ def main() -> int:
                     if config.storage_mode == "local":
                         right.close()
 
+            if config.dry_run or args.dry_run:
+                message = (f"Пробный запуск. Будет обновлено игр: {updated_games}. Пропущено: {skipped_games}. "
+                           f"Будет обновлено файлов: {total_copied}.")
+            else:
+                message = (f"Обновлено игр: {updated_games}. Пропущено: {skipped_games}. "
+                           f"Обновлено файлов: {total_copied}.")
             if total_failed:
-                notifications.send("warning", "SaveSync", f"Завершено с ошибками: {total_failed}; обновлено: {total_copied}")
-                logger.warning("Завершено с ошибками: %s; обновлено: %s", total_failed, total_copied)
-                write_result(args.result_file, "warning", "Синхронизация завершена с ошибками", f"Ошибок: {total_failed}. Обновлено файлов: {total_copied}.")
+                message += f" Ошибок: {total_failed}."
+                notifications.send("warning", "SaveSync", message)
+                logger.warning("Синхронизация завершена с ошибками. %s", message)
+                write_result(args.result_file, "warning", "Синхронизация завершена с ошибками", message)
                 return 2
 
-            message = f"Обновлено файлов: {total_copied}. Пропущено игр: {skipped_games}."
             if not available_games:
-                message += " Нет доступных игр на этом устройстве. Подключите игру через add_game или проверьте локальные пути."
+                message += " Нет доступных игр на этом устройстве. Подключите игру через manage_games или проверьте локальные пути."
             notifications.send("success", "SaveSync", message)
             logger.info("Синхронизация завершена. %s", message)
             write_result(args.result_file, "success", "Синхронизация завершена", message)

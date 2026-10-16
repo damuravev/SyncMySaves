@@ -117,4 +117,4 @@ icacls.exe $keyFile /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F'
 
 ### Выбрать ключ в SaveSync
 
-В `config/device.yaml` установите `setup.configured: false`, затем откройте `add_game` двойным щелчком. В мастере выберите SSH и вход по ключу, укажите файл **без .pub**, например `~/.ssh/savesync_ed25519`, и кодовую фразу, если задавали её.
+В `config/device.yaml` установите `setup.configured: false`, затем откройте `manage_games` двойным щелчком. В мастере выберите SSH и вход по ключу, укажите файл **без .pub**, например `~/.ssh/savesync_ed25519`, и кодовую фразу, если задавали её.

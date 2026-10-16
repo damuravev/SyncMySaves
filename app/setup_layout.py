@@ -12,8 +12,9 @@ from core.yaml_edit import read_yaml, save_config
 
 
 PLATFORMS = ("windows", "linux", "steamos")
-WINDOWS_LAUNCHERS = ("run.bat", "add_game.bat", "run_ui.vbs")
-POSIX_LAUNCHERS = ("run.sh", "add_game.sh", "run_ui.sh")
+WINDOWS_LAUNCHERS = ("run.bat", "manage_games.bat", "run_ui.vbs")
+POSIX_LAUNCHERS = ("run.sh", "manage_games.sh", "run_ui.sh")
+LEGACY_LAUNCHERS = ("add_game.bat", "add_game.sh")
 
 
 def create_device_config(config, template, device, platform: str) -> None:
@@ -94,7 +95,7 @@ def install_launchers(root, platform: str) -> None:
             shutil.copy2(source_dir / source, destination)
         if platform != "windows":
             destination.chmod(destination.stat().st_mode | 0o111)
-    for name in (*WINDOWS_LAUNCHERS, *POSIX_LAUNCHERS):
+    for name in (*WINDOWS_LAUNCHERS, *POSIX_LAUNCHERS, *LEGACY_LAUNCHERS):
         if name not in targets:
             (root / name).unlink(missing_ok=True)
     foreign_installer = "install.sh" if platform == "windows" else "install.bat"
@@ -125,7 +126,7 @@ def main() -> None:
             shutil.copy2(template, device)
     install_launchers(ROOT, args.platform)
     print("Настройки: config/; журналы, состояние и резервные копии: data/.")
-    print("Установка готова. Откройте add_game двойным щелчком: программа поможет настроить подключение и выбрать игры.")
+    print("Установка готова. Откройте manage_games двойным щелчком: программа поможет настроить подключение и выбрать игры.")
 
 
 if __name__ == "__main__":

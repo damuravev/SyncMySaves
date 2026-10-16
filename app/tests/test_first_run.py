@@ -15,7 +15,7 @@ from unittest.mock import Mock, patch
 import paramiko
 import yaml
 
-from add_game import main as add_game
+from manage_games import main as manage_games
 from core.connection_setup import ensure_connection_setup
 from core.errors import ConfigError, TransportError
 from core.layout import ROOT
@@ -40,11 +40,11 @@ class FirstRunTests(unittest.TestCase):
         shutil.copy2(ROOT / f"app/templates/device.{platform}.example.yaml", root / "device.yaml")
         return common
 
-    def invoke_add(self, common, answers):
+    def invoke_manage(self, common, answers):
         output = io.StringIO()
-        with patch("sys.argv", ["add_game", "--config", str(common)]), \
+        with patch("sys.argv", ["manage_games", "--config", str(common)]), \
                 patch("builtins.input", side_effect=answers), redirect_stdout(output), redirect_stderr(output):
-            result = add_game()
+            result = manage_games()
         return result, output.getvalue()
 
     def test_five_devices_set_up_and_reuse_catalogue_without_commands(self):
@@ -52,7 +52,7 @@ class FirstRunTests(unittest.TestCase):
         saves = self.root / "saves-first"
         saves.mkdir()
         (saves / "slot.sav").write_text("save from first PC")
-        result, output = self.invoke_add(first, ["1", str(self.shared), "My Game", str(saves)])
+        result, output = self.invoke_manage(first, ["1", str(self.shared), "My Game", str(saves)])
         self.assertEqual(result, 0, output)
         catalog = self.shared / ".savesync/config.yaml"
         game_id = next(iter(yaml.safe_load(catalog.read_text())["games"]))
@@ -65,7 +65,7 @@ class FirstRunTests(unittest.TestCase):
                 common = self.profile(f"device-{index}", platform)
                 local = self.root / f"saves-{index}"
                 local.mkdir()
-                result, output = self.invoke_add(common, ["1", str(self.shared), "1", str(local)])
+                result, output = self.invoke_manage(common, ["1", str(self.shared), "1", str(local)])
                 self.assertEqual(result, 0, output)
                 self.assertIn("My Game", output)
                 device = yaml.safe_load(common.with_name("device.yaml").read_text())
@@ -83,7 +83,7 @@ class FirstRunTests(unittest.TestCase):
         device["paths"]["local_sync_root"] = str(self.root / "not-connected")
         common.with_name("device.yaml").write_text(yaml.safe_dump(device))
         before = common.read_bytes(), common.with_name("device.yaml").read_bytes()
-        result, output = self.invoke_add(common, [])
+        result, output = self.invoke_manage(common, [])
         self.assertEqual(result, 1)
         self.assertIn("Общая папка недоступна", output)
         self.assertEqual((common.read_bytes(), common.with_name("device.yaml").read_bytes()), before)
@@ -111,8 +111,8 @@ class FirstRunTests(unittest.TestCase):
                 raise TransportError("offline")
             return exchange_catalogue(*args, **kwargs)
 
-        with patch("add_game.exchange_catalogue", side_effect=disconnect_after_edit):
-            result, output = self.invoke_add(common, ["1", str(self.shared), "My Game", str(self.root / "saves")])
+        with patch("manage_games.exchange_catalogue", side_effect=disconnect_after_edit):
+            result, output = self.invoke_manage(common, ["1", str(self.shared), "My Game", str(self.root / "saves")])
         self.assertEqual(result, 1)
         self.assertIn("остаются на устройстве", output)
         self.assertEqual(len(yaml.safe_load(common.read_text())["games"]), 1)

@@ -31,6 +31,6 @@ fi
 case "$mode" in
     sync) exec "$python" "$root/app/save_sync.py" "$@" ;;
     ui) exec "$python" "$root/app/gamemode_ui.py" "$@" ;;
-    add) exec "$python" "$root/app/add_game.py" "$@" ;;
+    manage) exec "$python" "$root/app/manage_games.py" "$@" ;;
     *) echo "Неизвестная команда: $mode" >&2; exit 1 ;;
 esac
