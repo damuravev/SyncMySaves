@@ -83,7 +83,7 @@ class SyncEngine:
             result = transport.scan(progress_callback=report)
         except Exception:
             self.logger.exception("[%s] Ошибка полного обхода %s (%s); синхронизация игры остановлена",
-                                  game, side, stage)
+                                  game, side, "первичный" if stage == "initial" else "итоговый")
             self.progress_callback({**latest, "phase": "scan", "game": game, "scan_side": side,
                                     "scan_stage": stage, "scan_complete": False, "scan_error": True,
                                     "scan_elapsed_seconds": time.monotonic() - started,
@@ -220,7 +220,7 @@ class SyncEngine:
                 "phase": "delete", "game": game_name, "path": path,
                 "source_name": existing_name, "destination_name": missing_name,
                 "direction": f"Удаление из {existing_name}",
-                "message": ("Dry run: файл был бы удалён" if self.dry_run else
+                "message": ("Пробный запуск: файл был бы удалён" if self.dry_run else
                             f"Файл был удалён в {missing_name}; удаляется оставшаяся копия…"),
             })
             if not self.dry_run:
@@ -269,7 +269,7 @@ class SyncEngine:
                                         "game_bytes_done": game_bytes_done, "game_bytes_total": total_bytes,
                                         "source_name": source_name, "destination_name": destination_name,
                                         "direction": f"{source_name} → {destination_name}",
-                                        "message": "Dry run: файл был бы скопирован"})
+                                        "message": "Пробный запуск: файл был бы скопирован"})
                 continue
 
             try:

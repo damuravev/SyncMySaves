@@ -21,6 +21,12 @@ if [[ "$mode" != ui || ! -x "$python" ]]; then
         fi
     fi
 fi
+if [[ "$mode" != ui || ! -x "$python" ]]; then
+    if [[ -z "${SAVESYNC_TERMINAL:-}" ]]; then
+        export SAVESYNC_TERMINAL=1
+        exec bash "$root/app/launchers/terminal_wrapper.sh" "$root/app/launchers/launch.sh" "$mode" "$@"
+    fi
+fi
 if [[ "$mode" == install ]]; then
     exec bash "$root/app/installers/unix.sh" "$@"
 fi

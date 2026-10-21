@@ -5,7 +5,7 @@ Set shell = CreateObject("WScript.Shell")
 root = fso.GetParentFolderName(WScript.ScriptFullName)
 pythonw = fso.BuildPath(root, "app\.venv\Scripts\pythonw.exe")
 If Not fso.FileExists(pythonw) Then
-    MsgBox "Run install.bat in the main folder first.", 16, "SaveSync"
+    shell.Run "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File " & Chr(34) & fso.BuildPath(root, "app\launchers\console.ps1") & Chr(34) & " -Action ui_runtime_missing", 0, True
     WScript.Quit 1
 End If
 uiScript = fso.BuildPath(root, "app\gamemode_ui.py")

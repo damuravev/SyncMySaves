@@ -348,7 +348,7 @@ class LayoutTests(unittest.TestCase):
             (root / "pip-failure").touch()
             result = self.launch(installer, extra_env=env)
             self.assertNotEqual(result.returncode, 0)
-            self.assertNotIn("Installation completed successfully", result.stdout)
+            self.assertNotIn("Установка успешно завершена", result.stdout)
             self.assertEqual((common.read_bytes(), device.read_bytes()), before)
             if os.name != "nt":
                 (root / "pip-failure").unlink()
@@ -495,5 +495,14 @@ class LayoutTests(unittest.TestCase):
                         record.unlink()
                     result = self.launch(root / launcher, *arguments)
                     self.assertEqual(result.returncode, 0, result.stderr)
+                    if launcher == "run.bat":
+                        self.assertIn("Готово. Окно закроется автоматически через 5 секунд.", result.stdout)
+                        self.assertNotIn("This window", result.stdout)
                     self.assertEqual(json.loads(record.read_text(encoding="utf-8")),
                                      [str(root / "app" / entrypoint), *arguments])
+            if os.name == "nt":
+                (root / "app/save_sync.py").write_text(recorder + "\nraise SystemExit(23)\n", encoding="utf-8")
+                result = self.launch(root / "run.bat")
+                self.assertEqual(result.returncode, 23, result.stdout + result.stderr)
+                self.assertIn("Операция завершилась с ошибкой (код 23).", result.stdout)
+                self.assertNotIn("Готово. Окно закроется", result.stdout)

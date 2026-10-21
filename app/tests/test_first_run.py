@@ -236,6 +236,9 @@ class DesktopInstallTests(unittest.TestCase):
                     bin_dir.mkdir()
                     for command in ("bash", "env", "dirname"):
                         (bin_dir / command).symlink_to(shutil.which(command))
+                    # The wait is checked separately; keep the terminal matrix fast.
+                    (bin_dir / "sleep").write_text("#!/bin/sh\nexit 0\n")
+                    (bin_dir / "sleep").chmod(0o755)
                     fake_terminal = bin_dir / terminal
                     fake_terminal.write_text(f"#!{sys.executable}\n" +
                         "import subprocess, sys\nargs=sys.argv[1:]\n"

@@ -7,7 +7,7 @@ cd /d "%SAVESYNC_ROOT%"
 set "SAVESYNC_ROOT=%CD%"
 set "SAVESYNC_PYTHON=%CD%\app\.venv\Scripts\python.exe"
 if not exist "%SAVESYNC_PYTHON%" (
-    echo [SaveSync] Run install.bat in the main folder first.
+    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0console.ps1" -Action runtime_missing
     exit /b 1
 )
 exit /b 0

@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from core.backup import BackupManager
+from core.cli import ArgumentParser
 from core.config import PLATFORMS, load_config, pin_legacy_device_settings, resolve_from_config
 from core.config_history import archive_legacy_config_backups, cleanup_config_history
 from core.config_sync import exchange_catalogue
@@ -25,7 +26,7 @@ from core.transport_factory import (create_comparison_cache, create_game_transpo
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Синхронизация сохранений между устройствами через общее хранилище")
+    parser = ArgumentParser(description="Синхронизация сохранений между устройствами через общее хранилище")
     parser.add_argument("--config", default=None, help="Путь к YAML-конфигу (по умолчанию config/config.yaml)")
     parser.add_argument("--device-config", default=None, help="Путь к локальному конфигу устройства (по умолчанию device.yaml рядом)")
     parser.add_argument("--dry-run", action="store_true", help="Только показать план без изменений")
@@ -104,7 +105,9 @@ def main() -> int:
         with SingleInstanceLock(lock_path):
             if not (config.dry_run or args.dry_run):
                 config = pin_legacy_device_settings(config)
-            logger.info("SaveSync стартовал. platform=%s storage=%s dry_run=%s", config.platform, config.storage_mode, config.dry_run or args.dry_run)
+            logger.info("SaveSync запущен. ОС: %s. Хранилище: %s. Пробный запуск: %s.",
+                        PLATFORMS[config.platform], "общая папка" if config.storage_mode == "local" else "SSH (SFTP)",
+                        "да" if config.dry_run or args.dry_run else "нет")
             if config.storage_mode == "local" and not Path(config.local_sync_root).is_dir():
                 raise TransportError(f"Общая папка недоступна: {config.local_sync_root}. Проверьте подключение диска и путь в device.yaml.")
             if config.storage_mode == "sftp":

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import argparse
 from copy import deepcopy
 import os
 import shutil
+
+from core.cli import ArgumentParser
 
 from core.layout import ROOT, prepare_layout
 from core.config import LOCAL_FIELDS, LOCAL_SECTIONS
@@ -106,7 +107,7 @@ def install_launchers(root, platform: str) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
+    parser = ArgumentParser(description="Подготовка файлов SaveSync")
     parser.add_argument("--platform", choices=PLATFORMS, required=True)
     args = parser.parse_args()
     config = prepare_layout()

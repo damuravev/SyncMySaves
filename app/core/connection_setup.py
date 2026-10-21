@@ -8,7 +8,7 @@ import stat
 
 from .errors import ConfigError
 from .config import save_common_settings
-from .credentials import migrate_credentials
+from .credentials import PlaintextSecret, migrate_credentials
 from .retention import backup_retention_days
 from .sftp_client import connect_sftp
 from .yaml_edit import read_yaml, save_config
@@ -70,12 +70,12 @@ def ensure_connection_setup(config_path: Path, device_argument: str | None = Non
         auth_choice = answer("Способ входа", "1")
         auth = {"known_hosts_file": "~/.ssh/known_hosts", "allow_unknown_host": False}
         if auth_choice == "1":
-            auth.update(type="password", password=getpass("Пароль пользователя сервера (ввод скрыт): "))
+            auth.update(type="password", password=PlaintextSecret(getpass("Пароль пользователя сервера (ввод скрыт): ")))
         elif auth_choice == "2":
             key = Path(answer("Файл личного ключа", "~/.ssh/savesync_ed25519")).expanduser()
             if not key.is_file():
                 raise ConfigError("Файл ключа не найден. Выберите существующий личный ключ или вход по паролю.")
-            auth.update(type="key", key_file=str(key), passphrase=getpass("Кодовая фраза ключа (Enter, если нет): ") or None)
+            auth.update(type="key", key_file=str(key), passphrase=PlaintextSecret(getpass("Кодовая фраза ключа (Enter, если нет): ")) or None)
         else:
             raise ConfigError("Выберите 1 или 2.")
         sftp["auth"] = auth

@@ -18,7 +18,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --platform)
             if [[ $# -lt 2 ]]; then
-                echo "[ERROR] --platform requires linux or steamos." >&2
+                echo "[Ошибка] Для --platform укажите linux или steamos." >&2
                 exit 2
             fi
             platform="$2"
@@ -26,21 +26,21 @@ while [[ $# -gt 0 ]]; do
             ;;
         --platform=*) platform="${1#*=}"; shift ;;
         -h|--help)
-            echo "Usage: bash install.sh [--platform linux|steamos]"
-            echo "The operating system is detected automatically."
+            echo "Запуск: bash install.sh [--platform linux|steamos]"
+            echo "Операционная система определяется автоматически."
             exit 0
             ;;
-        *) echo "[ERROR] Unknown argument: $1" >&2; exit 2 ;;
+        *) echo "[Ошибка] Неизвестный параметр: $1" >&2; exit 2 ;;
     esac
 done
 case "$platform" in
     linux|steamos) ;;
-    *) echo "[ERROR] This installer supports Linux and SteamOS." >&2; exit 2 ;;
+    *) echo "[Ошибка] Установщик поддерживает Linux и SteamOS." >&2; exit 2 ;;
 esac
 
 cd -- "$root"
 
-echo "[SaveSync] Installing for $platform..."
+echo "[SaveSync] Установка для $platform..."
 
 # Bootstrap uses only the standard library, even if the default Python is too new.
 for bootstrap in python3 python3.14 python3.13 python3.12 python3.11 python3.10 python; do
@@ -48,5 +48,5 @@ for bootstrap in python3 python3.14 python3.13 python3.12 python3.11 python3.10 
         exec "$bootstrap" app/install_runtime.py --platform "$platform"
     fi
 done
-echo "[ERROR] Python was not found. Install Python 3.10-3.14 with its venv module." >&2
+echo "[Ошибка] Python не найден. Установите Python 3.10-3.14 и его модуль venv." >&2
 exit 1

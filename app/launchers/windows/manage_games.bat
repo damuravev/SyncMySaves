@@ -5,8 +5,8 @@ call "%~dp0app\launchers\runtime.bat"
 if errorlevel 1 goto :fail
 "%SAVESYNC_PYTHON%" "%SAVESYNC_ROOT%\app\manage_games.py" %*
 set "SAVESYNC_EXIT=%errorlevel%"
-pause
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SAVESYNC_ROOT%\app\launchers\console.ps1" -Code %SAVESYNC_EXIT%
 exit /b %SAVESYNC_EXIT%
 :fail
-pause
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0app\launchers\console.ps1" -Code 1
 exit /b 1

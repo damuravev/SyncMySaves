@@ -17,6 +17,8 @@ from .errors import ConfigError
 
 
 SECRET_FIELDS = ("password", "passphrase")
+SECRET_PREFIX = "ss1:"
+LEGACY_METHODS = {"dpapi-v1": 1, "fernet-v1": 2}
 RECOVERY_MESSAGE = ("Не удалось открыть сохранённый пароль SSH или кодовую фразу ключа. "
                     "Повторите настройку подключения через manage_games "
                     "(setup.configured: false в config/device.yaml).")
@@ -93,20 +95,50 @@ def _auth(data: dict) -> dict:
     return auth if isinstance(auth, dict) else {}
 
 
+class PlaintextSecret(str):
+    """A freshly entered/decoded password can itself start with our marker."""
+
+
+def _pack_secret(method: int, token: bytes) -> str:
+    return SECRET_PREFIX + base64.b64encode(bytes([method]) + token).decode("ascii")
+
+
+def _unpack_secret(value: str | dict) -> tuple[int, bytes]:
+    try:
+        if isinstance(value, dict):
+            method = LEGACY_METHODS[value["encrypted"]]
+            token = value["value"]
+            token = base64.b64decode(token, validate=True) if method == 1 else token.encode("ascii")
+        else:
+            payload = base64.b64decode(value[len(SECRET_PREFIX):], validate=True)
+            method, token = payload[0], payload[1:]
+        if method not in (1, 2) or not token:
+            raise ValueError("Unknown secret format")
+        return method, token
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        raise ConfigError(RECOVERY_MESSAGE) from None
+
+
 def protect_secrets(data: dict, config_dir: Path) -> dict:
     """Return a copy; keep plaintext only in the caller's in-memory settings."""
     protected = deepcopy(data)
     auth = _auth(protected)
     for field in SECRET_FIELDS:
         value = auth.get(field)
-        if value is None or isinstance(value, dict):
+        if value is None:
+            continue
+        if isinstance(value, dict):
+            auth[field] = _pack_secret(*_unpack_secret(value))
             continue
         if not isinstance(value, str):
             raise ConfigError(f"sftp.auth.{field} должен быть строкой или зашифрованным значением.")
+        if not isinstance(value, PlaintextSecret) and value.startswith(SECRET_PREFIX):
+            _unpack_secret(value)
+            continue
         if os.name == "nt":
-            auth[field] = {"encrypted": "dpapi-v1", "value": base64.b64encode(_dpapi(value.encode())).decode("ascii")}
+            auth[field] = _pack_secret(1, _dpapi(value.encode()))
         else:
-            auth[field] = {"encrypted": "fernet-v1", "value": _fernet(config_dir, create=True).encrypt(value.encode()).decode("ascii")}
+            auth[field] = _pack_secret(2, _fernet(config_dir, create=True).encrypt(value.encode()))
     return protected
 
 
@@ -115,18 +147,12 @@ def restore_secrets(data: dict, config_dir: Path) -> dict:
     auth = _auth(restored)
     for field in SECRET_FIELDS:
         value = auth.get(field)
-        if not isinstance(value, dict):
+        if not isinstance(value, dict) and not (isinstance(value, str) and value.startswith(SECRET_PREFIX)):
             continue  # Existing plaintext is migrated by normal entrypoints.
         try:
-            method = value["encrypted"]
-            token = value["value"]
-            if method == "dpapi-v1":
-                plaintext = _dpapi(base64.b64decode(token, validate=True), decrypt=True)
-            elif method == "fernet-v1":
-                plaintext = _fernet(config_dir).decrypt(token.encode("ascii"))
-            else:
-                raise ValueError("Unknown encryption format")
-            auth[field] = plaintext.decode("utf-8")
+            method, token = _unpack_secret(value)
+            plaintext = _dpapi(token, decrypt=True) if method == 1 else _fernet(config_dir).decrypt(token)
+            auth[field] = PlaintextSecret(plaintext.decode("utf-8"))
         except (KeyError, TypeError, ValueError, AttributeError, InvalidToken):
             raise ConfigError(RECOVERY_MESSAGE) from None
     return restored
@@ -136,10 +162,13 @@ def protected_yaml_text(text: str, config_dir: Path) -> str:
     from .yaml_edit import editor
     yaml = editor()
     data = yaml.load(text)
-    if not isinstance(data, dict) or not any(isinstance(_auth(data).get(k), str) for k in SECRET_FIELDS):
+    if not isinstance(data, dict):
+        return text
+    protected = protect_secrets(data, config_dir)
+    if protected == data:
         return text
     buffer = io.StringIO()
-    yaml.dump(protect_secrets(data, config_dir), buffer)
+    yaml.dump(protected, buffer)
     return buffer.getvalue()
 
 

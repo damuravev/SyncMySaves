@@ -11,9 +11,7 @@ where py >nul 2>&1
 if not errorlevel 1 goto :use_py
 where python >nul 2>&1
 if not errorlevel 1 goto :use_python
-echo [ERROR] Python was not found.
-echo Install standard Python 3.14 from https://www.python.org/downloads/windows/
-echo Then open install.bat again.
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "app\launchers\console.ps1" -Action python_missing
 goto :fail
 
 :use_py
@@ -26,10 +24,10 @@ python app\install_runtime.py --platform windows
 if errorlevel 1 goto :fail
 
 :done
-pause
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "app\launchers\console.ps1" -Code 0
 exit /b 0
 
 :fail
-echo [ERROR] Installation did not complete. See the message above.
-pause
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "app\launchers\console.ps1" -Action install_failed
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "app\launchers\console.ps1" -Code 1
 exit /b 1

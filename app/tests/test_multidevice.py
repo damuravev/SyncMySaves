@@ -237,7 +237,7 @@ class MultiDeviceTests(unittest.TestCase):
         self.assertEqual(config.storage_mode, "local")
         self.assertEqual(config.local_sync_root, str(self.shared))
         self.assertEqual(config.platform, "windows")
-        self.assertIsInstance(config.device_raw["sftp"]["auth"]["password"], dict)
+        self.assertIsInstance(config.device_raw["sftp"]["auth"]["password"], str)
         self.assertEqual(config.section("sftp")["auth"]["password"], "private")
         self.assertNotIn("private", remote.read_text())
         self.assertEqual(path.read_bytes(), remote.read_bytes())

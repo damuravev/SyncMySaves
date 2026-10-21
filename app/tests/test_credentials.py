@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import os
+import base64
 from pathlib import Path
 import stat
 import tempfile
@@ -11,7 +12,7 @@ from unittest.mock import Mock, patch
 from core.config import load_config
 from core.connection_setup import ensure_connection_setup
 from core.credentials import (key_path, migrate_credentials, protect_secrets,
-                              restore_secrets)
+                              restore_secrets, PlaintextSecret, SECRET_PREFIX)
 from core.errors import ConfigError
 from core.sftp_client import connect_sftp
 from core.yaml_edit import read_yaml, save_config
@@ -39,7 +40,10 @@ class CredentialTests(unittest.TestCase):
         self.assertNotIn("пароль-secret", text)
         self.assertNotIn("key-phrase", text)
         config = load_config(self.common)
-        self.assertIsInstance(config.device_raw["sftp"]["auth"]["password"], dict)
+        self.assertIsInstance(config.device_raw["sftp"]["auth"]["password"], str)
+        self.assertNotIn("encrypted:", text)
+        self.assertNotIn("fernet", text)
+        self.assertNotIn("dpapi", text)
         self.assertEqual(config.section("sftp")["auth"], self.data["sftp"]["auth"])
         with patch("core.sftp_client.paramiko.SSHClient") as client, \
                 patch("core.sftp_client.paramiko.SFTPClient.from_transport"), \
@@ -97,7 +101,7 @@ class CredentialTests(unittest.TestCase):
     def test_tampering_or_unknown_format_fails_without_exposing_secrets(self):
         protected = protect_secrets(self.data, self.root)
         for change in ({"encrypted": "unknown", "value": "пароль-secret"},
-                       {**protected["sftp"]["auth"]["password"], "value": "corrupted"}):
+                       SECRET_PREFIX + "corrupted", SECRET_PREFIX + base64.b64encode(b"\x03unknown").decode()):
             damaged = deepcopy(protected)
             damaged["sftp"]["auth"]["password"] = change
             with self.assertRaises(ConfigError) as raised:
@@ -126,6 +130,35 @@ class CredentialTests(unittest.TestCase):
         data = {"sftp": {"auth": {"password": None, "passphrase": None}}}
         self.assertEqual(protect_secrets(data, self.root), data)
         self.assertFalse(key_path(self.root).exists())
+
+    def test_old_encrypted_mapping_is_migrated_without_changing_the_key_or_ciphertext(self):
+        protected = protect_secrets(self.data, self.root)
+        old = deepcopy(protected)
+        for field in ("password", "passphrase"):
+            payload = base64.b64decode(protected["sftp"]["auth"][field][len(SECRET_PREFIX):])
+            old["sftp"]["auth"][field] = {
+                "encrypted": "dpapi-v1" if payload[0] == 1 else "fernet-v1",
+                "value": base64.b64encode(payload[1:]).decode() if payload[0] == 1 else payload[1:].decode(),
+            }
+        self.assertEqual(restore_secrets(old, self.root), self.data)
+        save_config(self.device, old, filter_hints=False)
+        self.assertEqual(read_yaml(self.device), protected)
+        self.assertEqual(restore_secrets(read_yaml(self.device), self.root), self.data)
+        # Startup migration also rewrites existing 1.4.9 files and history.
+        from core.yaml_edit import editor
+        with self.device.open("w", encoding="utf-8") as stream:
+            editor().dump(old, stream)
+        os.utime(self.device, (1000, 1000))
+        migrate_credentials(self.common, self.device)
+        self.assertEqual(read_yaml(self.device), protected)
+        self.assertEqual(self.device.stat().st_mtime, 1000)
+
+    def test_password_can_contain_the_storage_prefix(self):
+        data = {"sftp": {"auth": {"password": PlaintextSecret(SECRET_PREFIX + "my-actual-password")}}}
+        protected = protect_secrets(data, self.root)
+        restored = restore_secrets(protected, self.root)
+        self.assertEqual(restored, data)
+        self.assertEqual(restore_secrets(protect_secrets(restored, self.root), self.root), data)
 
     @unittest.skipIf(os.name == "nt", "Linux secret-file permissions")
     def test_fernet_key_is_private_and_missing_key_is_not_recreated(self):
@@ -156,7 +189,7 @@ class CredentialTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows DPAPI")
     def test_windows_dpapi_uses_no_local_key_file(self):
         protected = protect_secrets(self.data, self.root)
-        self.assertEqual(protected["sftp"]["auth"]["password"]["encrypted"], "dpapi-v1")
+        self.assertTrue(protected["sftp"]["auth"]["password"].startswith(SECRET_PREFIX))
         self.assertEqual(restore_secrets(protected, self.root), self.data)
         self.assertFalse(key_path(self.root).exists())
 

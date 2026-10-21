@@ -1,9 +1,21 @@
 from __future__ import annotations
 
 import logging
+from copy import copy
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import time
+
+
+class RussianFormatter(logging.Formatter):
+    LEVEL_NAMES = {logging.DEBUG: "Отладка", logging.INFO: "Информация",
+                   logging.WARNING: "Предупреждение", logging.ERROR: "Ошибка",
+                   logging.CRITICAL: "Критическая ошибка"}
+
+    def format(self, record):
+        localized = copy(record)
+        localized.levelname = self.LEVEL_NAMES.get(record.levelno, record.levelname)
+        return super().format(localized)
 
 
 def setup_logging(directory: Path, level: str, max_bytes: int, backup_count: int, retention_days: int) -> logging.Logger:
@@ -23,7 +35,7 @@ def setup_logging(directory: Path, level: str, max_bytes: int, backup_count: int
             pass
 
     logger.setLevel(getattr(logging, level.upper(), logging.INFO))
-    formatter = logging.Formatter("%(asctime)s | %(levelname)s | %(message)s")
+    formatter = RussianFormatter("%(asctime)s | %(levelname)s | %(message)s")
 
     file_handler = RotatingFileHandler(
         directory / "savesync.log",
