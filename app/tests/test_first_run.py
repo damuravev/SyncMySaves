@@ -17,6 +17,7 @@ import yaml
 
 from manage_games import main as manage_games
 from core.connection_setup import ensure_connection_setup
+from core.credentials import restore_secrets
 from core.errors import ConfigError, TransportError
 from core.layout import ROOT
 from core.sftp_client import ConfirmHostKeyPolicy
@@ -131,7 +132,8 @@ class FirstRunTests(unittest.TestCase):
         device = yaml.safe_load(common.with_name("device.yaml").read_text())
         self.assertTrue(device["setup"]["configured"])
         self.assertEqual(device["paths"]["sftp_sync_root"], "/home/player/saves")
-        self.assertEqual(device["sftp"]["auth"]["password"], "private-password")
+        self.assertEqual(restore_secrets(device, common.parent)["sftp"]["auth"]["password"], "private-password")
+        self.assertNotIn("private-password", common.with_name("device.yaml").read_text())
         self.assertFalse(device["sftp"]["auth"]["allow_unknown_host"])
         shared = yaml.safe_load(common.read_text())["sftp"]
         self.assertEqual((shared["host"], shared["port"], shared["username"]), ("server", 22, "player"))

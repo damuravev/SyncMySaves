@@ -1,0 +1,178 @@
+"""Local SSH secrets: user-bound DPAPI on Windows, private Fernet key on Linux."""
+from __future__ import annotations
+
+import base64
+from copy import deepcopy
+import ctypes
+from ctypes import wintypes
+import io
+import os
+from pathlib import Path
+import stat
+import tempfile
+
+from cryptography.fernet import Fernet, InvalidToken
+
+from .errors import ConfigError
+
+
+SECRET_FIELDS = ("password", "passphrase")
+RECOVERY_MESSAGE = ("Не удалось открыть сохранённый пароль SSH или кодовую фразу ключа. "
+                    "Повторите настройку подключения через manage_games "
+                    "(setup.configured: false в config/device.yaml).")
+
+
+def _dpapi(value: bytes, *, decrypt: bool = False) -> bytes:
+    if os.name != "nt":
+        raise ConfigError(RECOVERY_MESSAGE)
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("data", ctypes.POINTER(ctypes.c_ubyte))]
+
+    buffer = ctypes.create_string_buffer(value)
+    source = Blob(len(value), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_ubyte)))
+    result = Blob()
+    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    operation = crypt32.CryptUnprotectData if decrypt else crypt32.CryptProtectData
+    operation.argtypes = [ctypes.POINTER(Blob), ctypes.c_void_p, ctypes.c_void_p,
+                          ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(Blob)]
+    operation.restype = wintypes.BOOL
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
+    # CRYPTPROTECT_UI_FORBIDDEN; never use machine-wide protection.
+    if not operation(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(result)):
+        raise ConfigError(RECOVERY_MESSAGE)
+    try:
+        return ctypes.string_at(result.data, result.size)
+    finally:
+        kernel32.LocalFree(result.data)
+
+
+def key_path(config_dir: Path) -> Path:
+    # Import lazily: layout also uses the configuration archive functions.
+    from .layout import managed_data_path
+    return managed_data_path(config_dir, "./state") / "secrets" / "ssh.key"
+
+
+def _fernet(config_dir: Path, *, create: bool = False) -> Fernet:
+    if os.name == "nt":
+        raise ConfigError(RECOVERY_MESSAGE)
+    path = key_path(config_dir)
+    try:
+        if create:
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if path.parent.is_symlink() or path.is_symlink():
+            raise ValueError("Symlink in secret storage")
+        if create:
+            path.parent.chmod(0o700)
+            try:
+                descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            except FileExistsError:
+                pass
+            else:
+                with os.fdopen(descriptor, "wb") as stream:
+                    stream.write(Fernet.generate_key())
+                    stream.flush()
+                    os.fsync(stream.fileno())
+        info = path.stat()
+        directory = path.parent.stat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or directory.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) & 0o077
+                or stat.S_IMODE(directory.st_mode) & 0o077):
+            raise ValueError("Secret storage must be private")
+        return Fernet(path.read_bytes())
+    except (OSError, ValueError):
+        raise ConfigError(RECOVERY_MESSAGE) from None
+
+
+def _auth(data: dict) -> dict:
+    sftp = data.get("sftp", {})
+    auth = sftp.get("auth", {}) if isinstance(sftp, dict) else {}
+    return auth if isinstance(auth, dict) else {}
+
+
+def protect_secrets(data: dict, config_dir: Path) -> dict:
+    """Return a copy; keep plaintext only in the caller's in-memory settings."""
+    protected = deepcopy(data)
+    auth = _auth(protected)
+    for field in SECRET_FIELDS:
+        value = auth.get(field)
+        if value is None or isinstance(value, dict):
+            continue
+        if not isinstance(value, str):
+            raise ConfigError(f"sftp.auth.{field} должен быть строкой или зашифрованным значением.")
+        if os.name == "nt":
+            auth[field] = {"encrypted": "dpapi-v1", "value": base64.b64encode(_dpapi(value.encode())).decode("ascii")}
+        else:
+            auth[field] = {"encrypted": "fernet-v1", "value": _fernet(config_dir, create=True).encrypt(value.encode()).decode("ascii")}
+    return protected
+
+
+def restore_secrets(data: dict, config_dir: Path) -> dict:
+    restored = deepcopy(data)
+    auth = _auth(restored)
+    for field in SECRET_FIELDS:
+        value = auth.get(field)
+        if not isinstance(value, dict):
+            continue  # Existing plaintext is migrated by normal entrypoints.
+        try:
+            method = value["encrypted"]
+            token = value["value"]
+            if method == "dpapi-v1":
+                plaintext = _dpapi(base64.b64decode(token, validate=True), decrypt=True)
+            elif method == "fernet-v1":
+                plaintext = _fernet(config_dir).decrypt(token.encode("ascii"))
+            else:
+                raise ValueError("Unknown encryption format")
+            auth[field] = plaintext.decode("utf-8")
+        except (KeyError, TypeError, ValueError, AttributeError, InvalidToken):
+            raise ConfigError(RECOVERY_MESSAGE) from None
+    return restored
+
+
+def protected_yaml_text(text: str, config_dir: Path) -> str:
+    from .yaml_edit import editor
+    yaml = editor()
+    data = yaml.load(text)
+    if not isinstance(data, dict) or not any(isinstance(_auth(data).get(k), str) for k in SECRET_FIELDS):
+        return text
+    buffer = io.StringIO()
+    yaml.dump(protect_secrets(data, config_dir), buffer)
+    return buffer.getvalue()
+
+
+def write_private(path: Path, text: str) -> None:
+    """Write without a world-readable temporary file or a plaintext archive."""
+    descriptor, temporary_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def migrate_credentials(config_path: Path, device_path: Path) -> None:
+    """Encrypt old profiles and snapshots in place, preserving catalogue age."""
+    candidates = {}
+    for path in (config_path, device_path):
+        candidates[path] = path.parent
+        for suffix in (".bak", ".savesync.bak"):
+            candidates[path.with_name(path.name + suffix)] = path.parent
+        history = path.parent / "history"
+        if history.is_dir() and not history.is_symlink():
+            candidates.update((snapshot, path.parent) for snapshot in history.iterdir())
+    for path, config_dir in candidates.items():
+        if path.is_symlink() or not path.is_file() or path.suffix not in {".yaml", ".yml", ".bak"}:
+            continue
+        original = path.stat()
+        text = path.read_text(encoding="utf-8")
+        protected = protected_yaml_text(text, config_dir)
+        if protected != text:
+            write_private(path, protected)
+            os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))

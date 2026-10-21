@@ -124,11 +124,17 @@ class ConfigSeparationTests(unittest.TestCase):
         os.utime(self.common, (1000, 1000))
         config = pin_legacy_device_settings(load_config(self.common))
         self.assertEqual(config.common_raw["sftp"], {"host": "main.example", "port": 2222, "username": "player"})
-        self.assertEqual(config.device_raw["sftp"], {"scan_channels": 4, "auth": {"password": "private"}})
+        from core.credentials import restore_secrets
+        self.assertEqual(restore_secrets(config.device_raw, self.root)["sftp"],
+                         {"scan_channels": 4, "auth": {"password": "private"}})
         for comment in ("# host: backup.example # spare server", "# preferred server", "# SSH port"):
             self.assertIn(comment, self.common.read_text())
         self.assertEqual(self.common.stat().st_mtime, 1000)
-        self.assertIn(original_device, [p.read_text() for p in (self.root / "history").glob("device_*.yaml")])
+        # History retains the old settings and comments, with encrypted secrets.
+        from core.yaml_edit import editor
+        self.assertIn(editor().load(original_device),
+                      [restore_secrets(editor().load(p.read_text()), self.root)
+                       for p in (self.root / "history").glob("device_*.yaml")])
         before = self.common.read_bytes(), self.device.read_bytes()
         pin_legacy_device_settings(config)
         self.assertEqual((self.common.read_bytes(), self.device.read_bytes()), before)

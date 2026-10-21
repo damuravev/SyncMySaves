@@ -10,6 +10,7 @@ from typing import Any
 import yaml
 
 from .errors import ConfigError
+from .credentials import restore_secrets
 from .file_filter import FileSelector
 from .layout import managed_data_path
 from .retention import backup_retention_days
@@ -93,6 +94,7 @@ def load_config(path: str | Path, device_path: str | Path | None = None) -> AppC
 
     raw = _require_mapping(raw, "root")
     common_raw = raw
+    raw = restore_secrets(raw, config_path.parent)
     device_raw: dict[str, Any] = {}
     resolved_device_path: Path | None = None
     if device_path is not None:
@@ -112,7 +114,7 @@ def load_config(path: str | Path, device_path: str | Path | None = None) -> AppC
         except yaml.YAMLError as exc:
             raise ConfigError(f"Ошибка YAML в локальном конфиге: {exc}") from exc
         device_raw = _require_mapping(device_raw, "device root")
-        raw = _deep_merge(raw, device_raw)
+        raw = _deep_merge(raw, restore_secrets(device_raw, resolved_device_path.parent))
     backup_retention_days(raw)
     runtime = _require_mapping(raw.get("runtime", {}), "runtime")
     platform_name = str(runtime.get("platform", "")).strip().lower()

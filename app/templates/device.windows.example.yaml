@@ -26,6 +26,7 @@ sftp:
   scan_timeout_seconds: 30
   auth:
     type: key  # key | password
+    # Пароль и кодовая фраза сохраняются программой в зашифрованном виде.
     password: null
     key_file: '~/.ssh/savesync_ed25519'
     passphrase: null

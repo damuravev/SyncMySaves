@@ -6,6 +6,7 @@ from pathlib import Path
 from ruamel.yaml import YAML
 from .config_history import archive_config, archive_legacy_config_backups, cleanup_config_history
 from .retention import backup_retention_days
+from .credentials import protect_secrets, write_private
 
 
 FILTER_HINTS = """# SaveSync: памятка по фильтрам
@@ -81,7 +82,7 @@ def save_config(path: Path, data: dict, filter_hints: bool = True, *, retention_
     yaml = editor()
     if filter_hints:
         remove_old_hints(data)
-    yaml.dump(data, buffer)
+    yaml.dump(protect_secrets(data, path.parent), buffer)
     text = buffer.getvalue()
     if filter_hints:
         if "# SaveSync: памятка по фильтрам" not in text.splitlines():
@@ -92,11 +93,6 @@ def save_config(path: Path, data: dict, filter_hints: bool = True, *, retention_
     cleanup_config_history(path, retention_days)
     if path.exists() and path.read_text(encoding="utf-8") == text:
         return
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    try:
-        temporary.write_text(text, encoding="utf-8")
-        if path.exists():
-            archive_config(path)
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    if path.exists():
+        archive_config(path)
+    write_private(path, text)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import os
 import shutil
 import time
 from datetime import datetime
@@ -38,9 +39,17 @@ def archive_legacy_config_backups(path: Path) -> None:
 
 
 def archive_config(path: Path) -> Path:
+    from .credentials import protected_yaml_text, write_private
     history = path.parent / "history"
     history.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     target = history / f"{path.stem}_{stamp}{path.suffix}"
-    shutil.copy2(path, target)
+    text = path.read_text(encoding="utf-8")
+    protected = protected_yaml_text(text, path.parent)
+    if protected == text:
+        shutil.copy2(path, target)
+    else:
+        original = path.stat()
+        write_private(target, protected)
+        os.utime(target, ns=(original.st_atime_ns, original.st_mtime_ns))
     return target

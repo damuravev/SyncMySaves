@@ -8,6 +8,7 @@ import stat
 
 from .errors import ConfigError
 from .config import save_common_settings
+from .credentials import migrate_credentials
 from .retention import backup_retention_days
 from .sftp_client import connect_sftp
 from .yaml_edit import read_yaml, save_config
@@ -33,6 +34,7 @@ def confirm_server(host: str, fingerprint: str) -> bool:
 
 def ensure_connection_setup(config_path: Path, device_argument: str | None = None, *, allow_prompt=True):
     device_path = local_device_path(config_path, device_argument)
+    migrate_credentials(config_path, device_path)
     device = read_yaml(device_path)
     if device.get("setup", {}).get("configured", True):
         return
@@ -40,7 +42,7 @@ def ensure_connection_setup(config_path: Path, device_argument: str | None = Non
         raise ConfigError("Откройте manage_games двойным щелчком и ответьте на вопросы о подключении.")
     settings = deepcopy(device)
     common = read_yaml(config_path)
-    print("\nНастройка SaveSync. Команды вводить не нужно — ответьте на несколько вопросов.")
+    print("\nНастройка SaveSync. Ответьте на несколько вопросов.")
     print("Все ваши устройства должны подключаться к одной папке с сохранениями.")
     print("  1. Папка на этом компьютере или подключённый сетевой диск")
     print("  2. Другой компьютер по SSH (SFTP)")
