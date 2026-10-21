@@ -13,7 +13,7 @@ import unittest
 from contextlib import redirect_stderr
 
 from core.layout import ROOT
-from core.logger import RussianFormatter, setup_logging
+from core.logger import setup_logging
 
 
 class ConsoleCompletionTests(unittest.TestCase):
@@ -83,22 +83,17 @@ class ConsoleCompletionTests(unittest.TestCase):
 
 
 class RussianOutputTests(unittest.TestCase):
-    def test_log_file_and_console_have_russian_levels_without_mutating_records(self):
-        record = logging.LogRecord("test", logging.WARNING, "example.py", 1, "Проверка", (), None)
-        self.assertEqual(RussianFormatter("%(levelname)s | %(message)s").format(record),
-                         "Предупреждение | Проверка")
-        self.assertEqual(record.levelname, "WARNING")
+    def test_log_file_and_console_keep_standard_english_levels_and_russian_messages(self):
         with tempfile.TemporaryDirectory() as tmp, redirect_stderr(io.StringIO()) as console:
             logger = setup_logging(Path(tmp), "DEBUG", 10000, 1, 14)
             try:
-                logger.info("Проверка информации")
-                logger.error("Проверка ошибки")
+                levels = (logging.DEBUG, logging.INFO, logging.WARNING, logging.ERROR, logging.CRITICAL)
+                for level in levels:
+                    logger.log(level, "Проверка сообщения")
                 text = (Path(tmp) / "savesync.log").read_text(encoding="utf-8")
                 for output in (text, console.getvalue()):
-                    self.assertIn("| Информация |", output)
-                    self.assertIn("| Ошибка |", output)
-                    self.assertNotIn("| INFO |", output)
-                    self.assertNotIn("| ERROR |", output)
+                    for level in levels:
+                        self.assertIn(f"| {logging.getLevelName(level)} | Проверка сообщения", output)
             finally:
                 for handler in logger.handlers[:]:
                     logger.removeHandler(handler)
