@@ -454,6 +454,67 @@ class LayoutTests(unittest.TestCase):
             self.assertFalse((root / "shared/.savesync/config.yaml").exists())
             self.assertEqual((root / "shared/game/save.sav").read_bytes(), b"test save")
 
+    def test_run_disables_completion_for_success_errors_and_downloaded_policy_but_manage_keeps_it(self):
+        import time
+
+        with tempfile.TemporaryDirectory(prefix="save sync quiet run ") as tmp:
+            root = Path(tmp).resolve()
+            shutil.copytree(ROOT / "app", root / "app", ignore=shutil.ignore_patterns(".venv", "__pycache__"))
+            setup_layout.install_launchers(root, self.native_platform())
+            self.prepare_runtime(root)
+            shared = root / "shared"
+            shared.mkdir()
+            profiles = root / "profiles"
+            profiles.mkdir()
+            common = profiles / "custom config.yaml"
+            device = profiles / "this device.yaml"
+            logdir = root / "private logs"
+            local = {"runtime": {"platform": self.native_platform()}, "storage": {"mode": "local"},
+                     "paths": {"local_sync_root": str(shared)}, "logging": {"directory": str(logdir)},
+                     "notifications": {"success": False, "warning": False, "error": False}, "games": {}}
+            device.write_text(yaml.safe_dump(local), encoding="utf-8")
+            common.write_text("console: {wait_on_exit: false}\ngames: {}\n", encoding="utf-8")
+            arguments = ["--config", str(common), "--device-config", device.name]
+
+            def launch(mode, *extra):
+                if os.name == "nt":
+                    return self.launch(root / ("run.bat" if mode == "sync" else "manage_games.bat"),
+                                       *arguments, *extra)
+                return self.launch(root / "app/launchers/terminal_wrapper.sh",
+                                   str(root / "app/launchers/launch.sh"), mode, *arguments, *extra)
+
+            for missing_root, code in ((False, 0), (True, 3)):
+                local["paths"]["local_sync_root"] = str(root / "missing") if missing_root else str(shared)
+                device.write_text(yaml.safe_dump(local), encoding="utf-8")
+                started = time.monotonic()
+                result = launch("sync")
+                with self.subTest(missing_root=missing_root):
+                    self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                    self.assertNotIn("Окно закроется", result.stdout)
+                    self.assertNotIn("Операция завершилась с ошибкой", result.stdout)
+                    self.assertNotIn("Нажмите Enter", result.stdout)
+                    if os.name != "nt":
+                        self.assertLess(time.monotonic() - started, 4.5)
+            self.assertIn("Общая папка недоступна", (logdir / "savesync.log").read_text(encoding="utf-8"))
+
+            result = launch("manage", "--unknown")
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("Операция завершилась с ошибкой (код 2)", result.stdout)
+
+            local["paths"]["local_sync_root"] = str(shared)
+            device.write_text(yaml.safe_dump(local), encoding="utf-8")
+            common.write_text("config_sync: {enabled: true}\nconsole: {wait_on_exit: true}\ngames: {}\n", encoding="utf-8")
+            remote = shared / ".savesync/config.yaml"
+            remote.parent.mkdir()
+            remote.write_text("# shared completion rule\nconfig_sync: {enabled: true}\n"
+                              "console: {wait_on_exit: false}\ngames: {}\n", encoding="utf-8")
+            os.utime(common, (1000, 1000))
+            os.utime(remote, (2000, 2000))
+            result = launch("sync")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(common.read_bytes(), remote.read_bytes())
+            self.assertNotIn("Окно закроется", result.stdout)
+
     def test_only_explicit_ui_launcher_selects_the_graphical_entrypoint(self):
         with tempfile.TemporaryDirectory(prefix="save sync ") as tmp:
             root = Path(tmp).resolve()

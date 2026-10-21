@@ -23,6 +23,10 @@ config_sync:
   directory: '.savesync'
   filename: 'config.yaml'
 
+# Завершающие подсказки и ожидание закрытия только для run.bat / run.sh.
+console:
+  wait_on_exit: true
+
 sync:
   mtime_tolerance_seconds: 2
   cache_comparisons: true  # Не перечитывать подтверждённые совпадения, пока размеры и даты не изменились.

@@ -10,10 +10,11 @@ from core.cli import ArgumentParser
 from core.config import PLATFORMS, load_config, pin_legacy_device_settings, resolve_from_config
 from core.config_history import archive_legacy_config_backups, cleanup_config_history
 from core.config_sync import exchange_catalogue
+from core.console import wait_on_exit
 from core.errors import SaveSyncError, TransportError
 from core.file_filter import FileSelector
 from core.lock import SingleInstanceLock
-from core.layout import prepare_layout
+from core.layout import ROOT, prepare_layout
 from core.logger import setup_logging
 from core.notifications import NotificationManager
 from core.progress import ProgressWriter
@@ -25,7 +26,7 @@ from core.transport_factory import (create_comparison_cache, create_game_transpo
                                     game_local_path, game_state_scope)
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(arguments=None) -> argparse.Namespace:
     parser = ArgumentParser(description="Синхронизация сохранений между устройствами через общее хранилище")
     parser.add_argument("--config", default=None, help="Путь к YAML-конфигу (по умолчанию config/config.yaml)")
     parser.add_argument("--device-config", default=None, help="Путь к локальному конфигу устройства (по умолчанию device.yaml рядом)")
@@ -35,7 +36,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--result-file", help=argparse.SUPPRESS)
     parser.add_argument("--progress-file", help=argparse.SUPPRESS)
     parser.add_argument("--ui-mode", action="store_true", help=argparse.SUPPRESS)
-    return parser.parse_args()
+    return parser.parse_args(arguments)
 
 
 def write_result(path: str | None, status: str, title: str, message: str) -> None:
@@ -71,22 +72,49 @@ def configure_logging(config):
     )
 
 
+def error_notification_message(config, message: str, *, ui_mode: bool = False) -> str:
+    if ui_mode:
+        return message
+    try:
+        # Read the same final profile as the launcher, including a catalogue
+        # downloaded just before an endpoint-change error.
+        current = load_config(config.config_path, config.device_config_path)
+        if wait_on_exit(current.raw):
+            return message
+    except Exception:
+        return message
+    logfile = resolve_from_config(config, str(config.section("logging").get("directory", "./logs"))) / "savesync.log"
+    return f"{message}\nПодробности — в журнале: {logfile}"
+
+
 def main() -> int:
     args = parse_args()
+    config_path = ROOT / "config/config.yaml"
     try:
         config_path = Path(args.config).expanduser().resolve() if args.config else prepare_layout()
         from core.connection_setup import ensure_connection_setup
         ensure_connection_setup(config_path, args.device_config,
                                 allow_prompt=not (args.ui_mode or args.dry_run or args.test_notification))
         config = load_config(config_path, args.device_config)
+        log_cfg = config.section("logging")
+        logger = configure_logging(config)
     except Exception as exc:
         message = f"Ошибка загрузки конфига: {exc}"
         print(message, file=sys.stderr)
         write_result(args.result_file, "error", "Ошибка конфигурации", message)
+        # A setup/history failure can happen before the normal logger exists.
+        # If the profile is still readable, retain that error and notify using
+        # this device's preferences before a quiet launcher closes.
+        try:
+            config = load_config(config_path, args.device_config)
+            logger = configure_logging(config)
+            logger.error("%s", message)
+            notifications = NotificationManager({} if args.ui_mode else config.section("notifications"), logger)
+            notifications.send("error", "SaveSync", error_notification_message(config, message, ui_mode=args.ui_mode))
+        except Exception:
+            pass
         return 1
 
-    log_cfg = config.section("logging")
-    logger = configure_logging(config)
     notifications = NotificationManager({} if args.ui_mode else config.section("notifications"), logger)
     progress = ProgressWriter(args.progress_file)
 
@@ -207,7 +235,7 @@ def main() -> int:
                            f"Обновлено файлов: {total_copied}.")
             if total_failed:
                 message += f" Ошибок: {total_failed}."
-                notifications.send("warning", "SaveSync", message)
+                notifications.send("warning", "SaveSync", error_notification_message(config, message, ui_mode=args.ui_mode))
                 logger.warning("Синхронизация завершена с ошибками. %s", message)
                 write_result(args.result_file, "warning", "Синхронизация завершена с ошибками", message)
                 return 2
@@ -221,17 +249,17 @@ def main() -> int:
 
     except TransportError as exc:
         logger.error("%s", exc)
-        notifications.send("warning", "SaveSync", str(exc))
+        notifications.send("warning", "SaveSync", error_notification_message(config, str(exc), ui_mode=args.ui_mode))
         write_result(args.result_file, "warning", "Не удалось подключиться", str(exc))
         return 3
     except SaveSyncError as exc:
         logger.error("%s", exc)
-        notifications.send("error", "SaveSync", str(exc))
+        notifications.send("error", "SaveSync", error_notification_message(config, str(exc), ui_mode=args.ui_mode))
         write_result(args.result_file, "error", "Ошибка SaveSync", str(exc))
         return 1
     except Exception as exc:
         logger.exception("Критическая ошибка")
-        notifications.send("error", "SaveSync", str(exc))
+        notifications.send("error", "SaveSync", error_notification_message(config, str(exc), ui_mode=args.ui_mode))
         write_result(args.result_file, "error", "Критическая ошибка", str(exc))
         return 1
     finally:
