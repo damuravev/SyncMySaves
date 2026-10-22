@@ -10,7 +10,7 @@ from pathlib import Path
 try:
     from ruamel.yaml.error import YAMLError
 except ModuleNotFoundError:
-    raise SystemExit("Не установлены зависимости SaveSync. Запустите install.bat или install.sh в основной папке.")
+    raise SystemExit("Не установлены зависимости SyncMySaves. Запустите install.bat или install.sh в основной папке.")
 
 from core.yaml_edit import read_yaml, save_config
 from core.layout import prepare_layout
@@ -20,7 +20,7 @@ from core.config import load_config, pin_legacy_device_settings, resolve_from_co
 from core.retention import backup_retention_days
 from core.cli import ArgumentParser
 from core.config_sync import exchange_catalogue
-from core.errors import SaveSyncError
+from core.errors import SyncMySavesError
 from core.lock import SingleInstanceLock
 from core.sftp_client import connect_sftp
 from core.transport_factory import create_shared_transport
@@ -169,8 +169,8 @@ def catalogue_session(config_path: Path, device_argument: str | None):
         yield lambda: None
         return
     config = load_config(config_path, device_argument)
-    lock = resolve_from_config(config, str(config.section("runtime").get("lock_file", ".savesync.lock")))
-    logger = logging.getLogger("savesync.catalogue")
+    lock = resolve_from_config(config, str(config.section("runtime").get("lock_file", ".syncmysaves.lock")))
+    logger = logging.getLogger("syncmysaves.catalogue")
     ssh = sftp = None
     with SingleInstanceLock(lock):
         try:
@@ -187,7 +187,7 @@ def catalogue_session(config_path: Path, device_argument: str | None):
                 for game_id in set(updated.common_raw.get("games", {})) - known_games:
                     shared = create_shared_transport(updated, sftp, game_id)
                     try:
-                        shared.make_parent_dirs(".savesync-directory")
+                        shared.make_parent_dirs(".syncmysaves-directory")
                     finally:
                         if updated.storage_mode == "local":
                             shared.close()
@@ -215,7 +215,7 @@ def main() -> int:
             if result == 0:
                 publish()
             return result
-    except (OSError, ValueError, YAMLError, SaveSyncError, EOFError) as exc:
+    except (OSError, ValueError, YAMLError, SyncMySavesError, EOFError) as exc:
         print(f"Не удалось настроить игру: {exc}\nПроверьте подключение и повторите запуск. Уже сохранённые настройки остаются на устройстве.", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

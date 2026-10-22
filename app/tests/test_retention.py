@@ -16,7 +16,7 @@ from core.errors import ConfigError
 from core.local_transport import LocalTransport
 from core.retention import backup_retention_days
 from core.yaml_edit import read_yaml, save_config
-from save_sync import main
+from sync_my_saves import main
 from manage_games import main as manage_games
 
 
@@ -27,7 +27,7 @@ class RetentionTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.config = self.root / "config.yaml"
         self.config.write_text("games: {}\n", encoding="utf-8")
-        logger = patch("save_sync.setup_logging", return_value=Mock())
+        logger = patch("sync_my_saves.setup_logging", return_value=Mock())
         logger.start()
         self.addCleanup(logger.stop)
         self.console = io.StringIO()
@@ -87,16 +87,16 @@ class RetentionTests(unittest.TestCase):
         cleanup_config_history(self.config)
         self.assertEqual(archived.read_bytes(), self.config.read_bytes())
 
-    def test_edit_uses_configured_retention_and_removes_legacy_copy(self):
+    def test_edit_uses_configured_retention_and_preserves_legacy_copy(self):
         expired, recent = self.version(8), self.version(6)
-        legacy = self.config.with_name("config.yaml.savesync.bak")
+        legacy = self.config.with_name("config.yaml.syncmysaves.bak")
         legacy.write_text("legacy config")
         data = read_yaml(self.config)
         data["backup"] = {"retention_days": 7}
         save_config(self.config, data)
         self.assertFalse(expired.exists())
         self.assertTrue(recent.exists())
-        self.assertFalse(legacy.exists())
+        self.assertTrue(legacy.exists())
         self.assertIn("legacy config", [p.read_text() for p in (self.root / "history").iterdir()])
 
     def test_config_sync_rotates_history_even_when_config_is_unchanged(self):
@@ -138,7 +138,7 @@ class RetentionTests(unittest.TestCase):
         snapshot.mkdir(parents=True)
         stamp = time.time() - 8 * 86400
         os.utime(snapshot, (stamp, stamp))
-        argv = ["save_sync", "--config", str(self.config), "--config-sync-only"]
+        argv = ["sync_my_saves", "--config", str(self.config), "--config-sync-only"]
         with patch("sys.argv", argv + ["--dry-run"]):
             self.assertEqual(main(), 0)
         self.assertTrue(expired.exists())
@@ -154,11 +154,11 @@ class RetentionTests(unittest.TestCase):
             f"paths: {{local_sync_root: '{self.root / 'shared'}'}}\nconfig_sync: {{enabled: true}}\n"
             "games: {game: {windows: saves}}\n", encoding="utf-8")
         (self.root / "device.yaml").write_text("{}\n")
-        shared = self.root / "shared/.savesync"
+        shared = self.root / "shared/.syncmysaves"
         shared.mkdir(parents=True)
         (shared / "config.yaml").write_text(self.config.read_text() + "backup: {retention_days: 60}\n")
         os.utime(self.config, (1000, 1000))
-        with patch("sys.argv", ["save_sync", "--config-sync-only"]), \
-                patch("save_sync.prepare_layout", return_value=self.config):
+        with patch("sys.argv", ["sync_my_saves", "--config-sync-only"]), \
+                patch("sync_my_saves.prepare_layout", return_value=self.config):
             self.assertEqual(main(), 0)
         self.assertEqual(read_yaml(self.config)["backup"]["retention_days"], 60)

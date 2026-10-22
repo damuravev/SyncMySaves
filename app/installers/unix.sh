@@ -40,7 +40,7 @@ esac
 
 cd -- "$root"
 
-echo "[SaveSync] Установка для $platform..."
+echo "[SyncMySaves] Установка для $platform..."
 
 # Bootstrap uses only the standard library, even if the default Python is too new.
 for bootstrap in python3 python3.14 python3.13 python3.12 python3.11 python3.10 python; do

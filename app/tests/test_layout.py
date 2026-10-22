@@ -240,7 +240,7 @@ class LayoutTests(unittest.TestCase):
                 self.assertTrue(data.isascii(), name)
                 self.assertFalse(data.startswith(b"\xef\xbb\xbf"), name)
                 self.assertNotIn(b"\n", data.replace(b"\r\n", b""), name)
-            self.assertIn(b'"%SAVESYNC_ROOT%\\app\\save_sync.py"', (root / "run.bat").read_bytes())
+            self.assertIn(b'"%SYNCMYSAVES_ROOT%\\app\\sync_my_saves.py"', (root / "run.bat").read_bytes())
 
     def test_reinstall_preserves_existing_device_bytes_and_selected_scan_mode(self):
         for platform in setup_layout.PLATFORMS:
@@ -297,7 +297,7 @@ class LayoutTests(unittest.TestCase):
             command = ["bash", str(script), *arguments]
         return subprocess.run(command, cwd=script.parent.anchor, input="\n", capture_output=True,
                               encoding="utf-8", timeout=30,
-                              env={**os.environ, "SAVESYNC_TERMINAL": "1",
+                              env={**os.environ, "SYNCMYSAVES_TERMINAL": "1",
                                    "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
                                    **(extra_env or {})})
 
@@ -375,11 +375,11 @@ class LayoutTests(unittest.TestCase):
             for name in ("state", "backups", "logs"):
                 self.assertEqual((root / "data" / name / "keep.txt").read_text(), name)
             self.assertEqual(len(list((root / "config/history").iterdir())), 1)
-            self.assertFalse((root / "config/config.yaml.savesync.bak").exists())
+            self.assertTrue((root / "config/config.yaml.savesync.bak").exists())
             prepare_layout(root)
             self.assertEqual(len(list((root / "config/history").iterdir())), 1)
             with patch("core.layout.ROOT", root):
-                for name in ("state", "logs", "backups", ".savesync.lock"):
+                for name in ("state", "logs", "backups", ".syncmysaves.lock"):
                     self.assertEqual(managed_data_path(config.parent, "./" + name), root / "data" / name)
                     self.assertEqual(managed_data_path(config.parent, str(root / name)), root / "data" / name)
                 self.assertEqual(managed_data_path(config.parent, "custom"), root / "custom")
@@ -427,7 +427,7 @@ class LayoutTests(unittest.TestCase):
             self.assertTrue((root / "config/config.yaml").read_text(encoding="utf-8").startswith("# keep this comment"))
             self.assertEqual(len(list((root / "data/state").glob("windows*_game.json"))), 1)
             self.assertTrue((root / "data/logs").is_dir())
-            with SingleInstanceLock(root / "data/.savesync.lock"):
+            with SingleInstanceLock(root / "data/.syncmysaves.lock"):
                 pass
             # Reinstallation creates only missing settings and never replaces user config.
             original = (root / "config/config.yaml").read_bytes()
@@ -451,7 +451,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("будет отправлен", result.stdout)
             self.assertEqual(common.read_bytes(), before)
-            self.assertFalse((root / "shared/.savesync/config.yaml").exists())
+            self.assertFalse((root / "shared/.syncmysaves/config.yaml").exists())
             self.assertEqual((root / "shared/game/save.sav").read_bytes(), b"test save")
 
     def test_run_disables_completion_for_success_errors_and_downloaded_policy_but_manage_keeps_it(self):
@@ -495,7 +495,7 @@ class LayoutTests(unittest.TestCase):
                     self.assertNotIn("Нажмите Enter", result.stdout)
                     if os.name != "nt":
                         self.assertLess(time.monotonic() - started, 4.5)
-            self.assertIn("Общая папка недоступна", (logdir / "savesync.log").read_text(encoding="utf-8"))
+            self.assertIn("Общая папка недоступна", (logdir / "syncmysaves.log").read_text(encoding="utf-8"))
 
             result = launch("manage", "--unknown")
             self.assertEqual(result.returncode, 2)
@@ -504,7 +504,7 @@ class LayoutTests(unittest.TestCase):
             local["paths"]["local_sync_root"] = str(shared)
             device.write_text(yaml.safe_dump(local), encoding="utf-8")
             common.write_text("config_sync: {enabled: true}\nconsole: {wait_on_exit: true}\ngames: {}\n", encoding="utf-8")
-            remote = shared / ".savesync/config.yaml"
+            remote = shared / ".syncmysaves/config.yaml"
             remote.parent.mkdir()
             remote.write_text("# shared completion rule\nconfig_sync: {enabled: true}\n"
                               "console: {wait_on_exit: false}\ngames: {}\n", encoding="utf-8")
@@ -529,7 +529,7 @@ class LayoutTests(unittest.TestCase):
             recorder = ("import json, sys\nfrom pathlib import Path\n"
                         f"Path({str(record)!r}).write_text(json.dumps([str(Path(sys.argv[0]).resolve()), "
                         "*sys.argv[1:]], ensure_ascii=False), encoding='utf-8')\n")
-            for name in ("save_sync.py", "gamemode_ui.py"):
+            for name in ("sync_my_saves.py", "gamemode_ui.py"):
                 (root / "app" / name).write_text(recorder, encoding="utf-8")
             if os.name == "nt":
                 # Wait for the harmless pythonw recorder so cleanup cannot race
@@ -538,15 +538,15 @@ class LayoutTests(unittest.TestCase):
                 source = ui.read_text(encoding="utf-8")
                 self.assertIn(", 0, False", source)
                 ui.write_text(source.replace(", 0, False", ", 0, True"), encoding="utf-8")
-                cases = (("run.bat", [], "save_sync.py"),
-                         ("run.bat", ["--dry-run"], "save_sync.py"),
-                         ("run.bat", ["--game", "with spaces"], "save_sync.py"),
+                cases = (("run.bat", [], "sync_my_saves.py"),
+                         ("run.bat", ["--dry-run"], "sync_my_saves.py"),
+                         ("run.bat", ["--game", "with spaces"], "sync_my_saves.py"),
                          ("run_ui.vbs", [], "gamemode_ui.py"))
             else:
                 suffix = ".sh"
                 cases = (
-                    ("run" + suffix, [], "save_sync.py"),
-                    ("run" + suffix, ["--dry-run"], "save_sync.py"),
+                    ("run" + suffix, [], "sync_my_saves.py"),
+                    ("run" + suffix, ["--dry-run"], "sync_my_saves.py"),
                     ("run_ui" + suffix, [], "gamemode_ui.py"),
                     ("run_ui" + suffix, ["--game", "with spaces"], "gamemode_ui.py"),
                 )
@@ -562,7 +562,7 @@ class LayoutTests(unittest.TestCase):
                     self.assertEqual(json.loads(record.read_text(encoding="utf-8")),
                                      [str(root / "app" / entrypoint), *arguments])
             if os.name == "nt":
-                (root / "app/save_sync.py").write_text(recorder + "\nraise SystemExit(23)\n", encoding="utf-8")
+                (root / "app/sync_my_saves.py").write_text(recorder + "\nraise SystemExit(23)\n", encoding="utf-8")
                 result = self.launch(root / "run.bat")
                 self.assertEqual(result.returncode, 23, result.stdout + result.stderr)
                 self.assertIn("Операция завершилась с ошибкой (код 23).", result.stdout)

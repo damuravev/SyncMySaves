@@ -83,13 +83,14 @@ def expand_game_path(value: str) -> str:
     return os.path.expanduser(os.path.expandvars(value))
 
 
-def load_config(path: str | Path, device_path: str | Path | None = None) -> AppConfig:
+def load_config(path: str | Path, device_path: str | Path | None = None, *,
+                common_text: str | None = None) -> AppConfig:
     config_path = Path(path).expanduser().resolve()
     if not config_path.is_file():
         raise ConfigError(f"Конфиг не найден: {config_path}")
 
     try:
-        raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+        raw = yaml.safe_load(config_path.read_text(encoding="utf-8") if common_text is None else common_text) or {}
     except yaml.YAMLError as exc:
         raise ConfigError(f"Ошибка YAML: {exc}") from exc
 

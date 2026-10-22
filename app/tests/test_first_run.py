@@ -21,7 +21,7 @@ from core.credentials import restore_secrets
 from core.errors import ConfigError, TransportError
 from core.layout import ROOT
 from core.sftp_client import ConfirmHostKeyPolicy
-from save_sync import main as run
+from sync_my_saves import main as run
 
 
 class FirstRunTests(unittest.TestCase):
@@ -55,10 +55,10 @@ class FirstRunTests(unittest.TestCase):
         (saves / "slot.sav").write_text("save from first PC")
         result, output = self.invoke_manage(first, ["1", str(self.shared), "My Game", str(saves)])
         self.assertEqual(result, 0, output)
-        catalog = self.shared / ".savesync/config.yaml"
+        catalog = self.shared / ".syncmysaves/config.yaml"
         game_id = next(iter(yaml.safe_load(catalog.read_text())["games"]))
         self.assertTrue((self.shared / game_id).is_dir())
-        with patch("sys.argv", ["run", "--config", str(first)]), patch("save_sync.setup_logging", return_value=Mock()):
+        with patch("sys.argv", ["run", "--config", str(first)]), patch("sync_my_saves.setup_logging", return_value=Mock()):
             self.assertEqual(run(), 0)
         device_bytes = first.with_name("device.yaml").read_bytes()
         for index, platform in enumerate(("windows", "steamos", "linux", "windows"), 2):
@@ -71,7 +71,7 @@ class FirstRunTests(unittest.TestCase):
                 self.assertIn("My Game", output)
                 device = yaml.safe_load(common.with_name("device.yaml").read_text())
                 self.assertEqual(device["games"][game_id]["path"], str(local))
-                with patch("sys.argv", ["run", "--config", str(common)]), patch("save_sync.setup_logging", return_value=Mock()):
+                with patch("sys.argv", ["run", "--config", str(common)]), patch("sync_my_saves.setup_logging", return_value=Mock()):
                     self.assertEqual(run(), 0)
                 self.assertEqual((local / "slot.sav").read_text(), "save from first PC")
         self.assertEqual(first.with_name("device.yaml").read_bytes(), device_bytes)
@@ -91,12 +91,12 @@ class FirstRunTests(unittest.TestCase):
 
     def test_first_run_downloads_catalogue_without_a_separate_command(self):
         common = self.profile()
-        catalogue = self.shared / ".savesync/config.yaml"
+        catalogue = self.shared / ".syncmysaves/config.yaml"
         catalogue.parent.mkdir()
         catalogue.write_text("config_sync: {enabled: true}\ngames: {game: {name: Shared Game}}\n")
         with patch("sys.argv", ["run", "--config", str(common)]), \
                 patch("builtins.input", side_effect=["1", str(self.shared)]), \
-                patch("save_sync.setup_logging", return_value=Mock()), redirect_stdout(io.StringIO()):
+                patch("sync_my_saves.setup_logging", return_value=Mock()), redirect_stdout(io.StringIO()):
             self.assertEqual(run(), 0)
         self.assertEqual(common.read_bytes(), catalogue.read_bytes())
         self.assertEqual(yaml.safe_load(common.with_name("device.yaml").read_text())["games"], {})
@@ -247,7 +247,7 @@ class DesktopInstallTests(unittest.TestCase):
                     fake_terminal.chmod(0o755)
                     result = subprocess.run([shutil.which("bash"), str(root / "install.sh"), "with spaces"],
                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10,
-                        env={**os.environ, "PATH": str(bin_dir), "SAVESYNC_TERMINAL": ""})
+                        env={**os.environ, "PATH": str(bin_dir), "SYNCMYSAVES_TERMINAL": ""})
                     self.assertEqual(result.returncode, exit_code, result.stdout + result.stderr)
                     self.assertIn("argument: with spaces", result.stdout)
                     self.assertIn("5 секунд" if exit_code == 0 else "код 23", result.stdout)

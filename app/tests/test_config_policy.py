@@ -11,7 +11,7 @@ from core.config import load_config, pin_legacy_device_settings
 from core.config_sync import exchange_catalogue
 from core.errors import TransportError
 from core.yaml_edit import read_yaml
-from save_sync import main
+from sync_my_saves import main
 
 
 class SharedPolicyTests(unittest.TestCase):
@@ -55,7 +55,7 @@ class SharedPolicyTests(unittest.TestCase):
         self.assertEqual((self.common.read_bytes(), self.device.read_bytes()), before)
 
     def test_changed_common_policy_reaches_five_devices_without_freezing_old_values_locally(self):
-        remote = self.shared / ".savesync/config.yaml"
+        remote = self.shared / ".syncmysaves/config.yaml"
         remote.parent.mkdir()
         remote.write_text("config_sync: {enabled: true}\nlogging:\n"
                           "  retention_days: 45 # my log policy\n"
@@ -95,7 +95,7 @@ class SharedPolicyTests(unittest.TestCase):
     def test_download_retains_shared_logging_but_does_not_import_another_devices_directory(self):
         self.common.write_text("config_sync: {enabled: true}\ngames: {}\n")
         self.write_device(extra="logging: {directory: my-logs}\nbackup: {directory: my-backups}\n")
-        remote = self.shared / ".savesync/config.yaml"
+        remote = self.shared / ".syncmysaves/config.yaml"
         remote.parent.mkdir()
         remote.write_text("config_sync: {enabled: true}\n"
                           "logging: {directory: other-logs, retention_days: 45}\n"
@@ -111,14 +111,14 @@ class SharedPolicyTests(unittest.TestCase):
     def test_run_applies_downloaded_logging_policy_immediately_in_local_directory(self):
         self.common.write_text("config_sync: {enabled: true}\nlogging: {retention_days: 14}\ngames: {}\n")
         self.write_device(extra=f"logging: {{directory: '{self.root / 'my-logs'}'}}\n")
-        remote = self.shared / ".savesync/config.yaml"
+        remote = self.shared / ".syncmysaves/config.yaml"
         remote.parent.mkdir()
         remote.write_text("config_sync: {enabled: true}\n"
                           "logging: {level: DEBUG, retention_days: 45, max_bytes: 2048, backup_count: 7}\ngames: {}\n")
         os.utime(self.common, (1000, 1000))
         os.utime(remote, (2000, 2000))
         with patch("sys.argv", ["run", "--config", str(self.common), "--config-sync-only"]), \
-                patch("save_sync.setup_logging", return_value=Mock()) as setup, patch("builtins.print"):
+                patch("sync_my_saves.setup_logging", return_value=Mock()) as setup, patch("builtins.print"):
             self.assertEqual(main(), 0)
         self.assertEqual(setup.call_count, 2)
         self.assertEqual(setup.call_args.args, (self.root / "my-logs", "DEBUG", 2048, 7, 45))
@@ -129,7 +129,7 @@ class SharedPolicyTests(unittest.TestCase):
                 self.common.write_text("config_sync: {enabled: true}\ngames: {}\n")
                 self.write_device(extra="logging:\n  directory: my-logs\n"
                                   "  retention_days: 90 # my retention\n")
-                remote = self.shared / ".savesync/config.yaml"
+                remote = self.shared / ".syncmysaves/config.yaml"
                 remote.parent.mkdir(exist_ok=True)
                 remote.write_text("config_sync: {enabled: true}\ngames: {new: {name: New Game}}\n" + remote_policy)
                 os.utime(self.common, (1000, 1000))
@@ -155,7 +155,7 @@ class SharedPolicyTests(unittest.TestCase):
         stamp = (datetime.now() - timedelta(days=45)).strftime("%Y%m%d_%H%M%S_%f")
         retained = history / f"device_{stamp}.yaml"
         retained.write_text("old device configuration\n")
-        remote = self.shared / ".savesync/config.yaml"
+        remote = self.shared / ".syncmysaves/config.yaml"
         remote.parent.mkdir()
         remote.write_text("config_sync: {enabled: true}\nlogging: {retention_days: 14}\n"
                           "backup: {retention_days: 7}\npaths: {local_sync_root: another-device}\n"

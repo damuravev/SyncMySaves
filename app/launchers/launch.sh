@@ -6,8 +6,8 @@ shift
 cd -- "$root"
 python="$root/app/.venv/bin/python"
 if [[ "$mode" != ui || ! -x "$python" ]]; then
-    if [[ -z "${SAVESYNC_TERMINAL:-}" && ( ! -t 0 || ! -t 1 ) ]]; then
-        command=(env SAVESYNC_TERMINAL=1 bash "$root/app/launchers/terminal_wrapper.sh" "$root/app/launchers/launch.sh" "$mode" "$@")
+    if [[ -z "${SYNCMYSAVES_TERMINAL:-}" && ( ! -t 0 || ! -t 1 ) ]]; then
+        command=(env SYNCMYSAVES_TERMINAL=1 bash "$root/app/launchers/terminal_wrapper.sh" "$root/app/launchers/launch.sh" "$mode" "$@")
         if command -v konsole >/dev/null 2>&1; then
             exec konsole -e "${command[@]}"
         elif command -v gnome-terminal >/dev/null 2>&1; then
@@ -22,8 +22,8 @@ if [[ "$mode" != ui || ! -x "$python" ]]; then
     fi
 fi
 if [[ "$mode" != ui || ! -x "$python" ]]; then
-    if [[ -z "${SAVESYNC_TERMINAL:-}" ]]; then
-        export SAVESYNC_TERMINAL=1
+    if [[ -z "${SYNCMYSAVES_TERMINAL:-}" ]]; then
+        export SYNCMYSAVES_TERMINAL=1
         exec bash "$root/app/launchers/terminal_wrapper.sh" "$root/app/launchers/launch.sh" "$mode" "$@"
     fi
 fi
@@ -31,11 +31,11 @@ if [[ "$mode" == install ]]; then
     exec bash "$root/app/installers/unix.sh" "$@"
 fi
 if [[ ! -x "$python" ]]; then
-    echo "[SaveSync] Сначала запустите install.sh в основной папке." >&2
+    echo "[SyncMySaves] Сначала запустите install.sh в основной папке." >&2
     exit 1
 fi
 case "$mode" in
-    sync) exec "$python" "$root/app/save_sync.py" "$@" ;;
+    sync) exec "$python" "$root/app/sync_my_saves.py" "$@" ;;
     ui) exec "$python" "$root/app/gamemode_ui.py" "$@" ;;
     manage) exec "$python" "$root/app/manage_games.py" "$@" ;;
     *) echo "Неизвестная команда: $mode" >&2; exit 1 ;;

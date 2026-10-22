@@ -1,4 +1,4 @@
-# SaveSync: памятка по фильтрам
+# SyncMySaves: памятка по фильтрам
 # include пустой — разрешены все файлы; exclude пустой — нет исключений.
 # Правила include объединяются по ИЛИ; затем применяются исключения exclude.
 # files: точные пути относительно папки игры, например ['SaveGames/slot1.sav'].
@@ -20,7 +20,7 @@ sftp:
 
 config_sync:
   enabled: true
-  directory: '.savesync'
+  directory: '.syncmysaves'
   filename: 'config.yaml'
 
 # Завершающие подсказки и ожидание закрытия только для run.bat / run.sh.
@@ -33,7 +33,7 @@ sync:
   verify_sha256: true  # Проверка после передачи; перед заменой одинаковый контент всегда пропускается.
   backup_before_overwrite: true  # Только затронутые папки сохранений, с сопутствующими файлами.
   delete_missing_files: false
-  temp_suffix: '.savesync.tmp'
+  temp_suffix: '.syncmysaves.tmp'
 
 backup:
   retention_days: 30  # Срок хранения бэкапов сохранений и истории обоих конфигов.

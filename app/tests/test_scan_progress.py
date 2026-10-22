@@ -117,7 +117,7 @@ class ScanProgressTests(unittest.TestCase):
         config.write_text("runtime: {platform: windows}\nstorage: {mode: local}\n"
                           "paths: {local_sync_root: shared}\ngames: {game: {windows: left}}\n")
         app = Path(__file__).resolve().parents[1]
-        result = subprocess.run([sys.executable, str(app / "save_sync.py"), "--config", str(config), "--dry-run"],
+        result = subprocess.run([sys.executable, str(app / "sync_my_saves.py"), "--config", str(config), "--dry-run"],
                                 cwd=self.root, capture_output=True, encoding="utf-8",
                                 env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
         self.assertEqual(result.returncode, 0, result.stderr)

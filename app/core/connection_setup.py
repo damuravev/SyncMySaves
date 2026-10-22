@@ -34,6 +34,9 @@ def confirm_server(host: str, fingerprint: str) -> bool:
 
 def ensure_connection_setup(config_path: Path, device_argument: str | None = None, *, allow_prompt=True):
     device_path = local_device_path(config_path, device_argument)
+    from .brand_migration import require_current_brand, require_completed_local_migration
+    require_current_brand(read_yaml(config_path), read_yaml(device_path))
+    require_completed_local_migration(config_path)
     migrate_credentials(config_path, device_path)
     device = read_yaml(device_path)
     if device.get("setup", {}).get("configured", True):
@@ -42,7 +45,7 @@ def ensure_connection_setup(config_path: Path, device_argument: str | None = Non
         raise ConfigError("Откройте manage_games двойным щелчком и ответьте на вопросы о подключении.")
     settings = deepcopy(device)
     common = read_yaml(config_path)
-    print("\nНастройка SaveSync. Ответьте на несколько вопросов.")
+    print("\nНастройка SyncMySaves. Ответьте на несколько вопросов.")
     print("Все ваши устройства должны подключаться к одной папке с сохранениями.")
     print("  1. Папка на этом компьютере или подключённый сетевой диск")
     print("  2. Другой компьютер по SSH (SFTP)")
@@ -72,7 +75,7 @@ def ensure_connection_setup(config_path: Path, device_argument: str | None = Non
         if auth_choice == "1":
             auth.update(type="password", password=PlaintextSecret(getpass("Пароль пользователя сервера (ввод скрыт): ")))
         elif auth_choice == "2":
-            key = Path(answer("Файл личного ключа", "~/.ssh/savesync_ed25519")).expanduser()
+            key = Path(answer("Файл личного ключа", "~/.ssh/syncmysaves_ed25519")).expanduser()
             if not key.is_file():
                 raise ConfigError("Файл ключа не найден. Выберите существующий личный ключ или вход по паролю.")
             auth.update(type="key", key_file=str(key), passphrase=PlaintextSecret(getpass("Кодовая фраза ключа (Enter, если нет): ")) or None)
@@ -82,7 +85,7 @@ def ensure_connection_setup(config_path: Path, device_argument: str | None = Non
         ssh = client = None
         try:
             print("Проверка подключения…")
-            ssh, client = connect_sftp({**sftp, "retries": 1}, logging.getLogger("savesync.setup"),
+            ssh, client = connect_sftp({**sftp, "retries": 1}, logging.getLogger("syncmysaves.setup"),
                                        confirm_host_key=confirm_server)
             remote = client.normalize(remote)
             if not stat.S_ISDIR(client.stat(remote).st_mode):

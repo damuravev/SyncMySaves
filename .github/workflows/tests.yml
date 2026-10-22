@@ -1,4 +1,4 @@
-name: Tests
+name: Проверки SyncMySaves
 on:
   workflow_dispatch:
 jobs:
@@ -22,4 +22,9 @@ jobs:
       - run: >-
           python -m pip install --only-binary=:all: -r app/requirements.txt
           "paramiko==${{ matrix.paramiko }}" "cryptography<46"
+      - name: Проверить точки входа SyncMySaves
+        run: |
+          python app/sync_my_saves.py --help
+          python app/manage_games.py --help
+          python app/migrate_server_config.py --help
       - run: python -m unittest discover -s app/tests -v

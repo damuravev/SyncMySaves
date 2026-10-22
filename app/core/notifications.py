@@ -31,7 +31,7 @@ class NotificationManager:
         """Показывает проверенное tray-balloon уведомление через NotifyIcon.
 
         PowerShell запускается отдельным процессом и живёт несколько секунд,
-        поэтому завершение SaveSync не уничтожает уведомление раньше времени.
+        поэтому завершение SyncMySaves не уничтожает уведомление раньше времени.
         """
         powershell = shutil.which("powershell.exe") or shutil.which("powershell")
         if not powershell:
@@ -45,22 +45,22 @@ Add-Type -AssemblyName System.Drawing
 $notify = New-Object System.Windows.Forms.NotifyIcon
 try {
     $notify.Icon = [System.Drawing.SystemIcons]::Information
-    $notify.BalloonTipTitle = $env:SAVESYNC_NOTIFICATION_TITLE
-    $notify.BalloonTipText = $env:SAVESYNC_NOTIFICATION_MESSAGE
+    $notify.BalloonTipTitle = $env:SYNCMYSAVES_NOTIFICATION_TITLE
+    $notify.BalloonTipText = $env:SYNCMYSAVES_NOTIFICATION_MESSAGE
     $notify.BalloonTipIcon = [System.Windows.Forms.ToolTipIcon]::Info
     $notify.Visible = $true
-    $notify.ShowBalloonTip([int]$env:SAVESYNC_NOTIFICATION_TIMEOUT_MS)
-    Start-Sleep -Milliseconds ([int]$env:SAVESYNC_NOTIFICATION_KEEPALIVE_MS)
+    $notify.ShowBalloonTip([int]$env:SYNCMYSAVES_NOTIFICATION_TIMEOUT_MS)
+    Start-Sleep -Milliseconds ([int]$env:SYNCMYSAVES_NOTIFICATION_KEEPALIVE_MS)
 }
 finally {
     $notify.Dispose()
 }
 '''
         env = os.environ.copy()
-        env["SAVESYNC_NOTIFICATION_TITLE"] = str(title)
-        env["SAVESYNC_NOTIFICATION_MESSAGE"] = str(message)
-        env["SAVESYNC_NOTIFICATION_TIMEOUT_MS"] = str(self.WINDOWS_TIMEOUT_MS)
-        env["SAVESYNC_NOTIFICATION_KEEPALIVE_MS"] = str(self.WINDOWS_TIMEOUT_MS + 1500)
+        env["SYNCMYSAVES_NOTIFICATION_TITLE"] = str(title)
+        env["SYNCMYSAVES_NOTIFICATION_MESSAGE"] = str(message)
+        env["SYNCMYSAVES_NOTIFICATION_TIMEOUT_MS"] = str(self.WINDOWS_TIMEOUT_MS)
+        env["SYNCMYSAVES_NOTIFICATION_KEEPALIVE_MS"] = str(self.WINDOWS_TIMEOUT_MS + 1500)
 
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         process = subprocess.Popen(

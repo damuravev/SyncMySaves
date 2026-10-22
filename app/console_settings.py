@@ -8,7 +8,7 @@ import sys
 from core.config import load_config, resolve_from_config
 from core.console import wait_on_exit
 from core.layout import ROOT
-from save_sync import parse_args
+from sync_my_saves import parse_args
 
 
 def main(arguments=None) -> int:
@@ -18,7 +18,7 @@ def main(arguments=None) -> int:
         config = load_config(path, args.device_config)
         if not config.section("setup").get("configured", True):
             return 0
-        logfile = resolve_from_config(config, str(config.section("logging").get("directory", "./logs"))) / "savesync.log"
+        logfile = resolve_from_config(config, str(config.section("logging").get("directory", "./logs"))) / "syncmysaves.log"
         if not logfile.is_file() or not os.access(logfile, os.W_OK):
             return 0
         return 0 if wait_on_exit(config.raw) else 10

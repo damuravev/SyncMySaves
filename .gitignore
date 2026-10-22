@@ -5,6 +5,7 @@ backups/
 logs/
 state/
 config.yaml.savesync.bak
+config.yaml.syncmysaves.bak
 config/
 data/
 history/

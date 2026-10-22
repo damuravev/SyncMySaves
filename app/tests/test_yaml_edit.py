@@ -78,7 +78,7 @@ games:
             self.assertIn(comment, text)
         self.assertIn("host: 'main.example.org'", text)
         self.assertIn('name: "Моя игра"', text)
-        self.assertEqual(text.count("# SaveSync: памятка по фильтрам"), 1)
+        self.assertEqual(text.count("# SyncMySaves: памятка по фильтрам"), 1)
         data = read_yaml(self.config)
         self.assertEqual(data["games"]["old"]["windows"], "")
         self.assertEqual(data["games"]["old"]["path_templates"]["windows"], ["C:\\Old"])
@@ -225,7 +225,7 @@ games:
         self.assertEqual(result, 0)
         text = device.read_text(encoding="utf-8")
         self.assertIn("# Это устройство", text)
-        self.assertNotIn("# SaveSync: памятка по фильтрам", text)
+        self.assertNotIn("# SyncMySaves: памятка по фильтрам", text)
         self.assertEqual([path.read_text(encoding="utf-8") for path in (self.root / "history").glob("device_*.yaml")], [original])
 
     def test_generated_hints_move_to_header_without_repetition(self):
@@ -261,4 +261,4 @@ games:
         history = [p.read_text(encoding="utf-8") for p in (self.root / "history").iterdir()]
         self.assertIn(self.original, history)
         self.assertIn("# remote 1\ngames: {}\n", history)
-        self.assertFalse(self.config.with_suffix(".yaml.savesync.bak").exists())
+        self.assertFalse(self.config.with_suffix(".yaml.syncmysaves.bak").exists())

@@ -21,7 +21,7 @@ class RuntimeSelectionTests(unittest.TestCase):
         current, compatible = ["python-default-3.15"], ["py", "-3.14"]
         with patch("install_runtime.candidates", return_value=iter([current, compatible])), \
                 patch("install_runtime.probe", side_effect=[python_info(15), python_info(14)]):
-            self.assertEqual(install_runtime.select_python(Path("/nonexistent/savesync/python")),
+            self.assertEqual(install_runtime.select_python(Path("/nonexistent/syncmysaves/python")),
                              (compatible, False))
 
     def test_windows_launcher_checks_specific_versions_before_its_default(self):

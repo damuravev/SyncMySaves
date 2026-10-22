@@ -159,7 +159,7 @@ class SyncTests(unittest.TestCase):
             direction = sync_common_config(local_config, LocalTransport(shared_dir), "config.yaml", 1, False, DummyLogger())
             self.assertEqual(direction, "download")
             self.assertEqual(local_config.read_text(encoding="utf-8"), "new")
-            self.assertFalse((local_dir / "config.yaml.savesync.bak").exists())
+            self.assertFalse((local_dir / "config.yaml.syncmysaves.bak").exists())
             versions = list((local_dir / "history").iterdir())
             self.assertEqual(len(versions), 1)
             self.assertEqual(versions[0].read_text(encoding="utf-8"), "old")
@@ -187,7 +187,7 @@ class SyncTests(unittest.TestCase):
             self.assertEqual((device_a / "device.yaml").read_text(encoding="utf-8"), "secret: windows-key\n")
             self.assertEqual((device_b / "device.yaml").read_text(encoding="utf-8"), "secret: deck-key\n")
             self.assertEqual(sorted(path.name for path in shared.iterdir()), ["config.yaml"])
-            self.assertFalse((shared / "config.yaml.savesync.tmp").exists())
+            self.assertFalse((shared / "config.yaml.syncmysaves.tmp").exists())
             self.assertEqual(sync_common_config(config_b, remote, "config.yaml", 1, False, DummyLogger()), "none")
 
     def test_common_config_round_trip_through_sftp_transport(self):
@@ -202,16 +202,16 @@ class SyncTests(unittest.TestCase):
             now = time.time()
             os.utime(config_b, (now - 100, now - 100))
             os.utime(config_a, (now, now))
-            remote = SftpTransport(FilesystemSftpClient(server), "/saves/.savesync")
+            remote = SftpTransport(FilesystemSftpClient(server), "/saves/.syncmysaves")
 
             self.assertEqual(sync_common_config(config_a, remote, "config.yaml", 1, False, DummyLogger()), "upload")
             self.assertEqual(sync_common_config(config_b, remote, "config.yaml", 1, False, DummyLogger()), "download")
             self.assertEqual(config_b.read_text(encoding="utf-8"), "version: from-windows\n")
             self.assertEqual(
-                (server / "saves" / ".savesync" / "config.yaml").read_text(encoding="utf-8"),
+                (server / "saves" / ".syncmysaves" / "config.yaml").read_text(encoding="utf-8"),
                 "version: from-windows\n",
             )
-            self.assertFalse((server / "saves" / ".savesync" / "config.yaml.savesync.tmp").exists())
+            self.assertFalse((server / "saves" / ".syncmysaves" / "config.yaml.syncmysaves.tmp").exists())
 
 
 class ContentAndSnapshotTests(unittest.TestCase):

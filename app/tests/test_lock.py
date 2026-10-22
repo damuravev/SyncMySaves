@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from ctypes import wintypes
 
-from core.errors import SaveSyncError
+from core.errors import SyncMySavesError
 from core.layout import prepare_layout
 from core.lock import LOCK_HEADER, SingleInstanceLock, _process_exists
 
@@ -22,14 +22,14 @@ class SingleInstanceLockTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.path = self.root / ".savesync.lock"
+        self.path = self.root / ".syncmysaves.lock"
 
     def test_active_lock_blocks_second_owner_without_changing_marker(self):
         with SingleInstanceLock(self.path) as owner:
             os.lseek(owner.fd, 0, os.SEEK_SET)
             content = os.read(owner.fd, 128)
             second = SingleInstanceLock(self.path)
-            with self.assertRaisesRegex(SaveSyncError, "уже запущен"):
+            with self.assertRaisesRegex(SyncMySavesError, "уже запущен"):
                 with second:
                     self.fail("A second owner acquired the lock")
             self.assertIsNone(second.fd)
@@ -60,7 +60,7 @@ class SingleInstanceLockTests(unittest.TestCase):
     def test_running_legacy_owner_is_preserved(self):
         marker = str(os.getpid()).encode()
         self.path.write_bytes(marker)
-        with self.assertRaisesRegex(SaveSyncError, "предыдущая версия"):
+        with self.assertRaisesRegex(SyncMySavesError, "предыдущая версия"):
             with SingleInstanceLock(self.path):
                 pass
         self.assertEqual(self.path.read_bytes(), marker)
@@ -102,7 +102,7 @@ class SingleInstanceLockTests(unittest.TestCase):
 
     def test_another_process_blocks_startup_and_forced_termination_releases_lock(self):
         child = self.start_child("    time.sleep(60)\n")
-        with self.assertRaisesRegex(SaveSyncError, "уже запущен"):
+        with self.assertRaisesRegex(SyncMySavesError, "уже запущен"):
             with SingleInstanceLock(self.path):
                 pass
         child.terminate()
@@ -118,27 +118,29 @@ class SingleInstanceLockTests(unittest.TestCase):
             pass
 
     def test_layout_recovers_stale_root_marker_and_preserves_active_owner(self):
+        self.path = self.root / ".savesync.lock"
         config = self.root / "config.yaml"
         config.write_text("games: {}\n")
         self.path.write_text(str(os.getpid()))
-        with self.assertRaises(SaveSyncError):
+        with self.assertRaises(SyncMySavesError):
             prepare_layout(self.root)
         self.assertTrue(config.exists())
         with patch("core.lock._process_exists", return_value=False):
             migrated = prepare_layout(self.root)
         self.assertTrue(migrated.exists())
-        self.assertFalse(self.path.exists())
+        self.assertTrue(self.path.exists())
 
     def test_windows_uses_nonblocking_byte_lock_and_closes_failed_handle(self):
         fake_msvcrt = SimpleNamespace(LK_NBLCK=2, locking=Mock())
         with patch("core.lock.os.name", "nt"), patch.dict(sys.modules, {"msvcrt": fake_msvcrt}):
             with SingleInstanceLock(self.path) as lock:
-                fake_msvcrt.locking.assert_called_once_with(lock.fd, 2, 1)
+                self.assertEqual(fake_msvcrt.locking.call_count, 2)
+                fake_msvcrt.locking.assert_any_call(lock.fd, 2, 1)
         self.assertIsNone(lock.fd)
         fake_msvcrt.locking.side_effect = OSError(errno.EACCES, "locked")
         second = SingleInstanceLock(self.path)
         with patch("core.lock.os.name", "nt"), patch.dict(sys.modules, {"msvcrt": fake_msvcrt}), \
-                self.assertRaises(SaveSyncError):
+                self.assertRaises(SyncMySavesError):
             with second:
                 pass
         self.assertIsNone(second.fd)

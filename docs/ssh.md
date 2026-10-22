@@ -14,7 +14,7 @@ mkdir -p "$HOME/saves"
 
 Если включён UFW, разрешите SSH: `sudo ufw allow OpenSSH`.
 
-В мастере SaveSync на остальных устройствах укажите адрес этого компьютера, имя вашего пользователя Linux, порт **22** и папку **saves**. Пароль — пароль этого пользователя. Папка находится в его домашнем каталоге. [Инструкция Ubuntu](https://ubuntu.com/server/docs/openssh-server/).
+В мастере SyncMySaves на остальных устройствах укажите адрес этого компьютера, имя вашего пользователя Linux, порт **22** и папку **saves**. Пароль — пароль этого пользователя. Папка находится в его домашнем каталоге. [Инструкция Ubuntu](https://ubuntu.com/server/docs/openssh-server/).
 
 ## Сервер Windows
 
@@ -32,11 +32,11 @@ Enable-NetFirewallRule -Name OpenSSH-Server-In-TCP
 
 Если установка попросит перезагрузку, перезагрузите компьютер и повторите команды начиная с `Set-Service`.
 
-В проводнике откройте папку своего пользователя, например `C:\Users\Anna`, и создайте в ней папку **saves**. В мастере SaveSync на остальных устройствах укажите адрес сервера, имя этого пользователя Windows, порт **22**, папку **saves** и пароль учётной записи. PIN для входа по SSH не подходит. Удобно использовать отдельного обычного локального пользователя с паролем. [Установка OpenSSH от Microsoft](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse).
+В проводнике откройте папку своего пользователя, например `C:\Users\Anna`, и создайте в ней папку **saves**. В мастере SyncMySaves на остальных устройствах укажите адрес сервера, имя этого пользователя Windows, порт **22**, папку **saves** и пароль учётной записи. PIN для входа по SSH не подходит. Удобно использовать отдельного обычного локального пользователя с паролем. [Установка OpenSSH от Microsoft](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse).
 
 ## Проверить сервер при первом подключении
 
-Мастер SaveSync покажет отпечаток сервера. Посмотрите его непосредственно на сервере:
+Мастер SyncMySaves покажет отпечаток сервера. Посмотрите его непосредственно на сервере:
 
 Linux:
 
@@ -50,7 +50,7 @@ Windows, PowerShell:
 Get-ChildItem "$env:ProgramData\ssh\ssh_host_*_key.pub" | ForEach-Object { ssh-keygen -lf $_.FullName }
 ```
 
-Подтвердите в мастере, только если показанный им отпечаток совпадает с одним из отпечатков сервера. SaveSync запомнит сервер; повторять это при обычной синхронизации не нужно. Если ключ сервера изменится, соединение будет остановлено.
+Подтвердите в мастере, только если показанный им отпечаток совпадает с одним из отпечатков сервера. SyncMySaves запомнит сервер; повторять это при обычной синхронизации не нужно. Если ключ сервера изменится, соединение будет остановлено.
 
 ## Вместо пароля: личный ключ устройства
 
@@ -60,37 +60,37 @@ Get-ChildItem "$env:ProgramData\ssh\ssh_host_*_key.pub" | ForEach-Object { ssh-k
 
 ```bash
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
-ssh-keygen -t ed25519 -f "$HOME/.ssh/savesync_ed25519" -C SaveSync
+ssh-keygen -t ed25519 -f "$HOME/.ssh/syncmysaves_ed25519" -C SyncMySaves
 ```
 
 На каждом Windows-устройстве откройте обычный PowerShell:
 
 ```powershell
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.ssh" | Out-Null
-ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\savesync_ed25519" -C SaveSync
+ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\syncmysaves_ed25519" -C SyncMySaves
 ```
 
-Если команда `ssh-keygen` на Windows не найдена, добавьте **Клиент OpenSSH** в дополнительных компонентах Windows. Если файл ключа уже есть, не перезаписывайте его. При генерации можно задать кодовую фразу; мастер SaveSync сохраняет её локально в зашифрованном виде.
+Если команда `ssh-keygen` на Windows не найдена, добавьте **Клиент OpenSSH** в дополнительных компонентах Windows. Если файл ключа уже есть, не перезаписывайте его. При генерации можно задать кодовую фразу; мастер SyncMySaves сохраняет её локально в зашифрованном виде.
 
 ### Передать публичный ключ серверу Linux
 
 С Linux/SteamOS, заменив пользователя и адрес сервера:
 
 ```bash
-ssh-copy-id -i "$HOME/.ssh/savesync_ed25519.pub" USER@192.168.1.10
+ssh-copy-id -i "$HOME/.ssh/syncmysaves_ed25519.pub" USER@192.168.1.10
 ```
 
 С Windows, в PowerShell:
 
 ```powershell
-Get-Content "$env:USERPROFILE\.ssh\savesync_ed25519.pub" | ssh USER@192.168.1.10 'umask 077; mkdir -p ~/.ssh; cat >> ~/.ssh/authorized_keys'
+Get-Content "$env:USERPROFILE\.ssh\syncmysaves_ed25519.pub" | ssh USER@192.168.1.10 'umask 077; mkdir -p ~/.ssh; cat >> ~/.ssh/authorized_keys'
 ```
 
 При первом входе потребуется пароль сервера. [Ключи OpenSSH на Linux](https://ubuntu.com/server/docs/openssh-server/#key-based-authentication).
 
 ### Передать публичный ключ серверу Windows
 
-Откройте файл `savesync_ed25519.pub` на своём устройстве и скопируйте всю строку `ssh-ed25519 ...`. На сервере откройте обычный PowerShell под пользователем, которым будет подключаться SaveSync, и вставьте:
+Откройте файл `syncmysaves_ed25519.pub` на своём устройстве и скопируйте всю строку `ssh-ed25519 ...`. На сервере откройте обычный PowerShell под пользователем, которым будет подключаться SyncMySaves, и вставьте:
 
 ```powershell
 $publicKey = Read-Host 'Вставьте публичный ключ целиком'
@@ -115,6 +115,6 @@ icacls.exe $keyFile /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F'
 
 Каждый публичный ключ добавляется отдельной строкой. [Пояснения Microsoft](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_keymanagement).
 
-### Выбрать ключ в SaveSync
+### Выбрать ключ в SyncMySaves
 
-В `config/device.yaml` установите `setup.configured: false`, затем откройте `manage_games` двойным щелчком. В мастере выберите SSH и вход по ключу, укажите файл **без .pub**, например `~/.ssh/savesync_ed25519`, и кодовую фразу, если задавали её.
+В `config/device.yaml` установите `setup.configured: false`, затем откройте `manage_games` двойным щелчком. В мастере выберите SSH и вход по ключу, укажите файл **без .pub**, например `~/.ssh/syncmysaves_ed25519`, и кодовую фразу, если задавали её.

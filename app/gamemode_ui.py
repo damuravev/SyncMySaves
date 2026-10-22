@@ -54,13 +54,13 @@ def read_result(path: Path, return_code: int) -> dict:
             return {
                 "status": "success",
                 "title": "Синхронизация завершена",
-                "message": "SaveSync завершил работу успешно.",
+                "message": "SyncMySaves завершил работу успешно.",
             }
         return {
             "status": "error",
             "title": "Ошибка синхронизации",
             "message": (
-                f"SaveSync завершился с кодом {return_code}. "
+                f"SyncMySaves завершился с кодом {return_code}. "
                 "Подробности записаны в журнал."
             ),
         }
@@ -117,7 +117,7 @@ def main() -> int:
     screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
     width, height = screen.get_size()
     scale = min(width / BASE_WIDTH, height / BASE_HEIGHT)
-    pygame.display.set_caption("SaveSync")
+    pygame.display.set_caption("SyncMySaves")
     clock = pygame.time.Clock()
     title_font = load_font(max(28, round(42 * scale)), bold=True)
     body_font = load_font(max(21, round(29 * scale)))
@@ -129,15 +129,15 @@ def main() -> int:
         joystick.init()
         joysticks.append(joystick)
 
-    result_fd, result_name = tempfile.mkstemp(prefix="savesync-result-", suffix=".json")
+    result_fd, result_name = tempfile.mkstemp(prefix="syncmysaves-result-", suffix=".json")
     os.close(result_fd)
-    progress_fd, progress_name = tempfile.mkstemp(prefix="savesync-progress-", suffix=".json")
+    progress_fd, progress_name = tempfile.mkstemp(prefix="syncmysaves-progress-", suffix=".json")
     os.close(progress_fd)
     result_file = Path(result_name)
     progress_file = Path(progress_name)
     command = [
         sys.executable,
-        str(Path(__file__).with_name("save_sync.py")),
+        str(Path(__file__).with_name("sync_my_saves.py")),
         "--result-file",
         str(result_file),
         "--progress-file",
@@ -167,7 +167,7 @@ def main() -> int:
         if result is None:
             progress = read_progress(progress_file)
             dots = "." * (int((time.monotonic() - started) * 2) % 4)
-            title = "SaveSync"
+            title = "SyncMySaves"
             game = str(progress.get("game", ""))
             done = int(progress.get("files_done", 0))
             total = int(progress.get("files_total", 0))
@@ -197,7 +197,7 @@ def main() -> int:
                 scan_elapsed = max(0, time.time() - float(progress.get("scan_started_at", time.time())))
                 hint = scan_summary(progress, scan_elapsed)
         else:
-            title = str(result.get("title", "SaveSync"))
+            title = str(result.get("title", "SyncMySaves"))
             message = str(result.get("message", "Операция завершена."))
             status = str(result.get("status", "success")).lower()
             close_after = ERROR_CLOSE_SECONDS if status == "error" else SUCCESS_CLOSE_SECONDS

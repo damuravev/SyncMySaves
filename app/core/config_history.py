@@ -11,6 +11,10 @@ from .retention import DEFAULT_RETENTION_DAYS
 
 
 def cleanup_config_history(path: Path, retention_days: int = DEFAULT_RETENTION_DAYS) -> None:
+    # Migration rollback copies must survive normal retention policies.
+    from .brand_migration import protect_migration_archives
+    if protect_migration_archives(path.parent):
+        return
     history = path.parent / "history"
     if not history.is_dir():
         return
@@ -30,12 +34,17 @@ def cleanup_config_history(path: Path, retention_days: int = DEFAULT_RETENTION_D
 
 
 def archive_legacy_config_backups(path: Path) -> None:
-    """Keep old standalone copies in history, then remove the redundant files."""
-    for suffix in (".savesync.bak", ".bak"):
+    """Archive standalone copies without removing rollback originals."""
+    for suffix in (".savesync.bak", ".syncmysaves.bak", ".bak"):
         legacy = path.with_name(path.name + suffix)
         if legacy.is_file():
-            archive_config(legacy)
-            legacy.unlink()
+            from .credentials import protected_yaml_text
+            protected = protected_yaml_text(legacy.read_text(encoding="utf-8"), path.parent)
+            history = path.parent / "history"
+            if not any(snapshot.read_text(encoding="utf-8") == protected
+                       for snapshot in history.glob(f"{legacy.stem}_*{legacy.suffix}")
+                       if snapshot.is_file() and not snapshot.is_symlink()):
+                archive_config(legacy)
 
 
 def archive_config(path: Path) -> Path:

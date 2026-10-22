@@ -4,10 +4,10 @@ import errno
 import os
 from pathlib import Path
 
-from .errors import SaveSyncError
+from .errors import SyncMySavesError
 
 
-LOCK_HEADER = b"SaveSync OS lock v1\n"
+LOCK_HEADER = b"SyncMySaves OS lock v1\n"
 
 
 def _process_exists(pid: int) -> bool:
@@ -54,10 +54,14 @@ class SingleInstanceLock:
     def __init__(self, path: Path):
         self.path = path
         self.fd: int | None = None
+        self._legacy = (SingleInstanceLock(path.with_name(".savesync.lock"))
+                        if path.name == ".syncmysaves.lock" else None)
 
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
+            if self._legacy is not None:
+                self._legacy.__enter__()
             self.fd = os.open(self.path, os.O_CREAT | os.O_RDWR | getattr(os, "O_BINARY", 0), 0o600)
             try:
                 if os.name == "nt":
@@ -68,14 +72,14 @@ class SingleInstanceLock:
                     fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError as exc:
                 if exc.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
-                    raise SaveSyncError("SaveSync уже запущен. Дождитесь завершения текущей синхронизации.") from exc
+                    raise SyncMySavesError("SyncMySaves уже запущен. Дождитесь завершения текущей синхронизации.") from exc
                 raise
 
             content = os.read(self.fd, 128).strip()
             # Older releases used an exclusive file with only a PID in it.
             # Respect a live legacy owner; replace stale and empty markers.
             if content.isdigit() and _process_exists(int(content)):
-                raise SaveSyncError("SaveSync уже запущен (предыдущая версия). Завершите текущую синхронизацию.")
+                raise SyncMySavesError("SyncMySaves уже запущен (предыдущая версия). Завершите текущую синхронизацию.")
             os.lseek(self.fd, 0, os.SEEK_SET)
             os.write(self.fd, LOCK_HEADER + str(os.getpid()).encode("ascii") + b"\n")
             os.ftruncate(self.fd, os.lseek(self.fd, 0, os.SEEK_CUR))
@@ -88,6 +92,8 @@ class SingleInstanceLock:
         if self.fd is not None:
             os.close(self.fd)
             self.fd = None
+        if self._legacy is not None:
+            self._legacy._close()
 
     def __exit__(self, exc_type, exc, tb):
         self._close()

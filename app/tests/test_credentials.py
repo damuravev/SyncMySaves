@@ -19,6 +19,14 @@ from core.yaml_edit import read_yaml, save_config
 
 
 class CredentialTests(unittest.TestCase):
+    def test_private_writer_preserves_authoritative_yaml_line_endings(self):
+        from core.credentials import write_private
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "config.yaml"
+            for text in ("# comment\r\ngames: {}\r\n", "# comment\ngames: {}\n"):
+                write_private(path, text)
+                self.assertEqual(path.read_bytes(), text.encode("utf-8"))
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -62,7 +70,7 @@ class CredentialTests(unittest.TestCase):
         candidates = [self.common, self.device, history / "device_20261001_100000_000000.yaml",
                       history / "config.yaml_20261001_100000_000000.bak",
                       self.common.with_name("config.yaml.bak"),
-                      self.device.with_name("device.yaml.savesync.bak")]
+                      self.device.with_name("device.yaml.syncmysaves.bak")]
         for path in candidates:
             path.write_text(legacy, encoding="utf-8")
             os.utime(path, ns=(1000000000000, 2000000000000))
@@ -171,6 +179,23 @@ class CredentialTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             restore_secrets(protected, self.root)
         self.assertFalse(key.exists())
+
+    @unittest.skipIf(os.name == "nt", "Linux local encryption key")
+    def test_plaintext_backup_cannot_create_replacement_for_missing_profile_key(self):
+        from core.config_history import archive_legacy_config_backups
+        from core.yaml_edit import editor
+        protected = protect_secrets(self.data, self.root)
+        with self.device.open("w", encoding="utf-8") as stream:
+            editor().dump(protected, stream)
+        key = key_path(self.root)
+        key.unlink()
+        backup = self.common.with_name("config.yaml.savesync.bak")
+        backup.write_text("sftp: {auth: {password: old-password}}\n")
+        before = self.device.read_bytes(), backup.read_bytes()
+        with self.assertRaisesRegex(ConfigError, "прежний ключ"):
+            archive_legacy_config_backups(self.common)
+        self.assertFalse(key.exists())
+        self.assertEqual((self.device.read_bytes(), backup.read_bytes()), before)
 
     @unittest.skipIf(os.name == "nt", "Linux secret-file permissions")
     def test_world_readable_or_symlink_key_is_rejected(self):

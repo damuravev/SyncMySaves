@@ -60,7 +60,7 @@ class ConfigSeparationTests(unittest.TestCase):
         self.device.write_text("runtime: {platform: windows}\nstorage: {mode: local}\n"
                                f"paths: {{local_sync_root: '{self.shared}', sftp_sync_root: /root/Saves}}\n"
                                "games: {}\n")
-        shared_config = self.shared / ".savesync/config.yaml"
+        shared_config = self.shared / ".syncmysaves/config.yaml"
         shared_config.parent.mkdir()
         shared_config.write_text("paths: {sftp_sync_root: Saves}\nsftp: {host: other-device}\n"
                                  "config_sync: {enabled: true}\ngames: {game: {name: Existing Game}}\n")
@@ -169,9 +169,10 @@ class ConfigSeparationTests(unittest.TestCase):
         os.utime(self.common, (1000, 1000))
         os.utime(remote, (2000, 2000))
         from unittest.mock import patch
-        from core.errors import SaveSyncError
-        with patch("core.config_sync.create_shared_transport", return_value=LocalTransport(self.shared)):
-            with self.assertRaisesRegex(SaveSyncError, "Повторите запуск"):
+        from core.errors import SyncMySavesError
+        with patch("core.config_sync.create_shared_transport", return_value=LocalTransport(self.shared)), \
+                patch("core.brand_migration.create_shared_transport", return_value=LocalTransport(self.shared)):
+            with self.assertRaisesRegex(SyncMySavesError, "Повторите запуск"):
                 exchange_catalogue(load_config(self.common), Mock(), Mock())
         self.assertEqual(load_config(self.common).section("sftp")["host"], "new.example")
 
@@ -180,7 +181,7 @@ class ConfigSeparationTests(unittest.TestCase):
                                "games: {old: {name: Old Game}}\n")
         self.device.write_text("runtime: {platform: windows}\nstorage: {mode: local}\n"
                                f"paths: {{local_sync_root: '{self.shared}'}}\ngames: {{}}\n")
-        shared_config = self.shared / ".savesync/config.yaml"
+        shared_config = self.shared / ".syncmysaves/config.yaml"
         shared_config.parent.mkdir()
         shared_config.write_text("config_sync: {enabled: true}\ngames: {new: {name: New Game}}\n")
         remote_bytes = shared_config.read_bytes()
@@ -196,7 +197,7 @@ class ConfigSeparationTests(unittest.TestCase):
         self.common.write_text("config_sync: {enabled: true}\ngames: {}\n")
         self.device.write_text("runtime: {platform: windows}\nstorage: {mode: local}\n"
                                f"paths: {{local_sync_root: '{self.shared}'}}\ngames: {{}}\n")
-        shared_config = self.shared / ".savesync/config.yaml"
+        shared_config = self.shared / ".syncmysaves/config.yaml"
         shared_config.parent.mkdir()
         shared_config.write_text("paths: {sftp_sync_root: Saves}\nconfig_sync: {enabled: true}\ngames: {}\n")
         os.utime(self.common, (1000, 1000))

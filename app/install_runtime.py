@@ -77,7 +77,7 @@ def select_python(environment_python):
         if supported(info):
             return command, False
     raise InstallError(
-        "SaveSync требуется обычный CPython 3.10-3.14. Рекомендуется Python 3.14.\n"
+        "SyncMySaves требуется обычный CPython 3.10-3.14. Рекомендуется Python 3.14.\n"
         "Этот установщик пока не поддерживает Python 3.15 и новее.\n"
         "Установите Python 3.14 рядом с текущим Python и повторите установку.\n"
         "Загрузка для Windows: https://www.python.org/downloads/windows/\n"
@@ -109,37 +109,37 @@ def install(platform):
         if not reuse:
             if environment.exists():
                 previous = keep_environment(environment, "previous")
-                print("[SaveSync] Прежнее окружение сохранено: %s" % previous, flush=True)
-            print("[SaveSync] Создание окружения с совместимым Python...", flush=True)
+                print("[SyncMySaves] Прежнее окружение сохранено: %s" % previous, flush=True)
+            print("[SyncMySaves] Создание окружения с совместимым Python...", flush=True)
             run_checked([*command, "-m", "venv", environment],
                         "Не удалось создать окружение Python. Проверьте, установлен ли модуль venv.")
-        print("[SaveSync] Обновление pip...", flush=True)
+        print("[SyncMySaves] Обновление pip...", flush=True)
         run_checked([python, "-m", "pip", "install", "--upgrade", "pip"],
                     "Не удалось обновить pip. Проверьте подключение к интернету и повторите установку.")
         # Legacy pygame and pygame-ce both provide the same import package.
         if subprocess.run([str(python), "-m", "pip", "show", "pygame"], cwd=ROOT,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
             run_checked([python, "-m", "pip", "uninstall", "-y", "pygame"],
-                        "Не удалось удалить прежний pygame. Закройте SaveSync и повторите установку.")
-        print("[SaveSync] Установка готовых пакетов зависимостей...", flush=True)
+                        "Не удалось удалить прежний pygame. Закройте SyncMySaves и повторите установку.")
+        print("[SyncMySaves] Установка готовых пакетов зависимостей...", flush=True)
         run_checked([python, "-m", "pip", "install", "--only-binary=:all:", "-r", "app/requirements.txt"],
                     "Не удалось установить готовые пакеты зависимостей. Проверьте ошибку выше и подключение к интернету.\n"
                     "Если для вашего Python или архитектуры нет готового пакета, используйте обычный 64-разрядный Python 3.14.\n"
                     "Настройки и сохранения не заменены.")
         run_checked([python, "app/setup_layout.py", "--platform", platform],
-                    "Не удалось подготовить файлы SaveSync. Проверьте ошибку выше и повторите установку.")
+                    "Не удалось подготовить файлы SyncMySaves. Проверьте ошибку выше и повторите установку.")
     except (InstallError, OSError, KeyboardInterrupt):
         if previous is not None:
             if environment.exists():
                 keep_environment(environment, "failed")
             previous.rename(environment)
-            print("[SaveSync] Прежнее окружение восстановлено.", flush=True)
+            print("[SyncMySaves] Прежнее окружение восстановлено.", flush=True)
         raise
-    print("[SaveSync] Установка успешно завершена.", flush=True)
+    print("[SyncMySaves] Установка успешно завершена.", flush=True)
 
 
 def main():
-    parser = ArgumentParser(description="Установка SaveSync")
+    parser = ArgumentParser(description="Установка SyncMySaves")
     parser.add_argument("--platform", choices=("windows", "linux", "steamos"), required=True)
     args = parser.parse_args()
     try:
@@ -148,7 +148,7 @@ def main():
         print("[Ошибка] %s" % exc, file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("[SaveSync] Установка отменена.", file=sys.stderr)
+        print("[SyncMySaves] Установка отменена.", file=sys.stderr)
         return 1
     return 0
 

@@ -63,6 +63,25 @@ def _fernet(config_dir: Path, *, create: bool = False) -> Fernet:
     path = key_path(config_dir)
     try:
         if create:
+            if not path.exists():
+                # A plaintext legacy backup must not silently generate a new
+                # key beside profiles encrypted with a missing original key.
+                import yaml
+                candidates = [candidate for suffix in ("*.yaml", "*.yml", "*.bak")
+                              for candidate in config_dir.glob(suffix)]
+                history = config_dir / "history"
+                if history.is_dir() and not history.is_symlink():
+                    candidates += [candidate for suffix in ("*.yaml", "*.yml", "*.bak")
+                                   for candidate in history.glob(suffix)]
+                for candidate in candidates:
+                    if not candidate.is_file() or candidate.is_symlink():
+                        continue
+                    data = yaml.safe_load(candidate.read_text(encoding="utf-8"))
+                    if isinstance(data, dict):
+                        for value in _auth(data).values():
+                            if ((isinstance(value, str) and value.startswith(SECRET_PREFIX))
+                                    or isinstance(value, dict) and "encrypted" in value):
+                                raise ConfigError("Не найден прежний ключ шифрования SSH. Восстановите data/state/secrets/ssh.key из копии этого устройства; новый ключ не создан.")
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         if path.parent.is_symlink() or path.is_symlink():
             raise ValueError("Symlink in secret storage")
@@ -177,7 +196,8 @@ def write_private(path: Path, text: str) -> None:
     descriptor, temporary_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
     temporary = Path(temporary_name)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+        # Preserve server YAML bytes on Windows, including existing CRLF.
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
             stream.write(text)
             stream.flush()
             os.fsync(stream.fileno())
@@ -191,7 +211,7 @@ def migrate_credentials(config_path: Path, device_path: Path) -> None:
     candidates = {}
     for path in (config_path, device_path):
         candidates[path] = path.parent
-        for suffix in (".bak", ".savesync.bak"):
+        for suffix in (".bak", ".savesync.bak", ".syncmysaves.bak"):
             candidates[path.with_name(path.name + suffix)] = path.parent
         history = path.parent / "history"
         if history.is_dir() and not history.is_symlink():

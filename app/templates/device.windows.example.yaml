@@ -5,7 +5,7 @@ setup:
 runtime:
   platform: windows
   dry_run: false
-  lock_file: .savesync.lock
+  lock_file: .syncmysaves.lock
   state_directory: ./state
 
 storage:
@@ -28,7 +28,7 @@ sftp:
     type: key  # key | password
     # Пароль и кодовая фраза сохраняются программой в зашифрованном виде.
     password: null
-    key_file: '~/.ssh/savesync_ed25519'
+    key_file: '~/.ssh/syncmysaves_ed25519'
     passphrase: null
     known_hosts_file: '~/.ssh/known_hosts'
     allow_unknown_host: false

@@ -107,7 +107,7 @@ def install_launchers(root, platform: str) -> None:
 
 
 def main() -> None:
-    parser = ArgumentParser(description="Подготовка файлов SaveSync")
+    parser = ArgumentParser(description="Подготовка файлов SyncMySaves")
     parser.add_argument("--platform", choices=PLATFORMS, required=True)
     args = parser.parse_args()
     config = prepare_layout()

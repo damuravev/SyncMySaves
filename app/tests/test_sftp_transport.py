@@ -257,8 +257,8 @@ class SftpWriteTests(unittest.TestCase):
                 os.utime(local, (1, 1))
                 self.assertEqual(sync_common_config(local, transport, "config.yaml", 1, False, Mock()), "download")
                 self.assertEqual(local.read_bytes(), b"games: {downloaded: {}}\n")
-            self.assertFalse((remote / "config.yaml.savesync.tmp").exists())
-            self.assertFalse((root / "config.yaml.savesync.tmp").exists())
+            self.assertFalse((remote / "config.yaml.syncmysaves.tmp").exists())
+            self.assertFalse((root / "config.yaml.syncmysaves.tmp").exists())
 
     def test_rolling_pipeline_does_not_drain_entire_batch_during_write(self):
         with tempfile.TemporaryDirectory() as tmp, sftp_session(Path(tmp)) as sftp:
@@ -489,4 +489,4 @@ class SftpWriteTests(unittest.TestCase):
             with sftp_session(remote, fail_writes=True) as sftp, self.assertRaises(IOError):
                 sync_common_config(config, SftpTransport(sftp, "/"), "config.yaml", 1, False, Mock())
             self.assertEqual((remote / "config.yaml").read_text(), "games: {}\n")
-            self.assertFalse((remote / "config.yaml.savesync.tmp").exists())
+            self.assertFalse((remote / "config.yaml.syncmysaves.tmp").exists())

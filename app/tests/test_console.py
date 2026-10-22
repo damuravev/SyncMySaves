@@ -53,7 +53,7 @@ class ConsoleCompletionTests(unittest.TestCase):
                     process = subprocess.Popen(
                         ["bash", str(root / "app/launchers/launch.sh"), "sync", "with spaces"],
                         stdin=slave, stdout=slave, stderr=slave,
-                        env={**os.environ, "SAVESYNC_TERMINAL": ""})
+                        env={**os.environ, "SYNCMYSAVES_TERMINAL": ""})
                     os.close(slave)
                     output = b""
                     prompt = ("чтобы закрыть сейчас" if code == 0 else "чтобы закрыть окно").encode()
@@ -72,7 +72,7 @@ class ConsoleCompletionTests(unittest.TestCase):
                         self.assertLess(time.monotonic() - started, 3)
                         text = output.decode("utf-8")
                         self.assertEqual(text.count("target-ran"), 1)
-                        self.assertEqual(text.count("[SaveSync]"), 1)
+                        self.assertEqual(text.count("[SyncMySaves]"), 1)
                         self.assertIn("with spaces", text)
                         self.assertIn("5 секунд" if code == 0 else "код 23", text)
                     finally:
@@ -90,7 +90,7 @@ class RussianOutputTests(unittest.TestCase):
                 levels = (logging.DEBUG, logging.INFO, logging.WARNING, logging.ERROR, logging.CRITICAL)
                 for level in levels:
                     logger.log(level, "Проверка сообщения")
-                text = (Path(tmp) / "savesync.log").read_text(encoding="utf-8")
+                text = (Path(tmp) / "syncmysaves.log").read_text(encoding="utf-8")
                 for output in (text, console.getvalue()):
                     for level in levels:
                         self.assertIn(f"| {logging.getLevelName(level)} | Проверка сообщения", output)

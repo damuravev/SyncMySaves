@@ -9,7 +9,7 @@ from .retention import backup_retention_days
 from .credentials import protect_secrets, write_private
 
 
-FILTER_HINTS = """# SaveSync: памятка по фильтрам
+FILTER_HINTS = """# SyncMySaves: памятка по фильтрам
 # include пустой — разрешены все файлы; exclude пустой — нет исключений.
 # Правила include объединяются по ИЛИ; затем применяются исключения exclude.
 # files: точные пути относительно папки игры, например ['SaveGames/slot1.sav'].
@@ -85,7 +85,7 @@ def save_config(path: Path, data: dict, filter_hints: bool = True, *, retention_
     yaml.dump(protect_secrets(data, path.parent), buffer)
     text = buffer.getvalue()
     if filter_hints:
-        if "# SaveSync: памятка по фильтрам" not in text.splitlines():
+        if "# SyncMySaves: памятка по фильтрам" not in text.splitlines():
             text = FILTER_HINTS + "\n" + text
     # Validate before backing up or replacing an existing configuration.
     yaml.load(text)

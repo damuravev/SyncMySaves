@@ -101,7 +101,8 @@ class SyncEngine:
                   selector: FileSelector | None = None,
                   comparison_cache: ComparisonCache | None = None) -> SyncStats:
         selector = selector or FileSelector()
-        eligible = lambda p: not p.endswith(self.temp_suffix) and selector.allows(p)
+        # Interrupted SaveSync uploads remain service files after the rename.
+        eligible = lambda p: not p.endswith((self.temp_suffix, ".savesync.tmp")) and selector.allows(p)
         left = NormalizedTransport(left, self.temp_suffix, left_name, comparison_cache, eligible)
         right = NormalizedTransport(right, self.temp_suffix, right_name, comparison_cache, eligible)
         previous_paths = {normalize_path(path) for path in previous_paths} if previous_paths else set()

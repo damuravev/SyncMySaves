@@ -12,7 +12,7 @@ import yaml
 from core.config import load_config
 from core.sync_engine import SyncStats
 from core.transport_factory import create_game_transports, game_state_scope
-from save_sync import main
+from sync_my_saves import main
 
 
 class MultiDeviceTests(unittest.TestCase):
@@ -22,7 +22,7 @@ class MultiDeviceTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.shared = self.root / "shared"
         self.shared.mkdir()
-        logging = patch("save_sync.setup_logging", return_value=Mock())
+        logging = patch("sync_my_saves.setup_logging", return_value=Mock())
         logging.start()
         self.addCleanup(logging.stop)
 
@@ -43,16 +43,16 @@ class MultiDeviceTests(unittest.TestCase):
         return path
 
     def run_sync(self, path, *args):
-        with patch("sys.argv", ["save_sync", "--config", str(path), *args]), patch("builtins.print"):
+        with patch("sys.argv", ["sync_my_saves", "--config", str(path), *args]), patch("builtins.print"):
             self.assertEqual(main(), 0)
 
     def sync_result(self, path, *args, expected_code=0):
         result_file = self.root / "result.json"
-        with patch("sys.argv", ["save_sync", "--config", str(path), "--result-file", str(result_file), *args]), \
-                patch("save_sync.NotificationManager") as notifications:
+        with patch("sys.argv", ["sync_my_saves", "--config", str(path), "--result-file", str(result_file), *args]), \
+                patch("sync_my_saves.NotificationManager") as notifications:
             self.assertEqual(main(), expected_code)
         result = json.loads(result_file.read_text(encoding="utf-8"))
-        notifications.return_value.send.assert_called_once_with(result["status"], "SaveSync", result["message"])
+        notifications.return_value.send.assert_called_once_with(result["status"], "SyncMySaves", result["message"])
         return result["message"]
 
     def test_summary_counts_changed_games_once_and_separates_unchanged_and_skipped(self):
@@ -87,7 +87,7 @@ class MultiDeviceTests(unittest.TestCase):
         path = self.device("warning-summary", "linux", {
             name: {"path": str(local)} for name in ("partial", "deleted", "failed")
         }, common={"games": {name: {} for name in ("partial", "deleted", "failed", "unbound")}})
-        with patch("save_sync.SyncEngine.sync_game", side_effect=[
+        with patch("sync_my_saves.SyncEngine.sync_game", side_effect=[
                 SyncStats(copied=2, failed=1), SyncStats(deleted=1), SyncStats(failed=1)]):
             self.assertEqual(self.sync_result(path, expected_code=2),
                              "Обновлено игр: 2. Пропущено: 1. Обновлено файлов: 2. Ошибок: 2.")
@@ -181,11 +181,11 @@ class MultiDeviceTests(unittest.TestCase):
             "games": {"a": {}}, "sync": {"delete_missing_files": True}})
         self.run_sync(path)
         (self.shared / "a").rename(self.shared / "unavailable-game")
-        with patch("sys.argv", ["save_sync", "--config", str(path)]):
+        with patch("sys.argv", ["sync_my_saves", "--config", str(path)]):
             self.assertEqual(main(), 2)
         self.assertEqual((local / "save.sav").read_text(), "save")
         self.shared.rename(self.root / "unmounted")
-        with patch("sys.argv", ["save_sync", "--config", str(path)]):
+        with patch("sys.argv", ["sync_my_saves", "--config", str(path)]):
             self.assertEqual(main(), 3)
         self.assertEqual((local / "save.sav").read_text(), "save")
         self.assertFalse(self.shared.exists())
@@ -200,7 +200,7 @@ class MultiDeviceTests(unittest.TestCase):
         del device["games"]
         device["paths"]["local_sync_root"] = str(self.shared)
         self.write_yaml(path.with_name("device.yaml"), device)
-        remote = self.shared / ".savesync/config.yaml"
+        remote = self.shared / ".syncmysaves/config.yaml"
         self.write_yaml(remote, {"config_sync": {"enabled": True}, "games": {
             "a": {"windows": "another-pc-path"}, "b": {"windows": "not-installed"}}})
         os.utime(path, (1000, 1000))
@@ -213,7 +213,7 @@ class MultiDeviceTests(unittest.TestCase):
 
     def test_config_only_bootstraps_without_any_local_games(self):
         path = self.device("empty", "linux", {}, common={"config_sync": {"enabled": True}, "games": {}})
-        remote = self.shared / ".savesync/config.yaml"
+        remote = self.shared / ".syncmysaves/config.yaml"
         self.write_yaml(remote, {"config_sync": {"enabled": True}, "games": {
             "a": {"path_templates": {"linux": ["/other-linux/saves"]}}}})
         device_bytes = path.with_name("device.yaml").read_bytes()
@@ -229,7 +229,7 @@ class MultiDeviceTests(unittest.TestCase):
                               "paths": {"local_sync_root": str(self.shared)},
                               "config_sync": {"enabled": True}, "games": {}})
         self.write_yaml(path.with_name("device.yaml"), {"games": {}, "sftp": {"auth": {"password": "private"}}})
-        remote = self.shared / ".savesync/config.yaml"
+        remote = self.shared / ".syncmysaves/config.yaml"
         self.write_yaml(remote, {"config_sync": {"enabled": True}, "games": {"a": {"name": "Game A"}}})
         os.utime(path, (1000, 1000))
         self.run_sync(path, "--config-sync-only")
@@ -254,8 +254,8 @@ class MultiDeviceTests(unittest.TestCase):
             local.rename(self.root / "unmounted-local")
             return create_game_transports(*args)
 
-        with patch("save_sync.create_game_transports", side_effect=disappear), \
-                patch("sys.argv", ["save_sync", "--config", str(path)]):
+        with patch("sync_my_saves.create_game_transports", side_effect=disappear), \
+                patch("sys.argv", ["sync_my_saves", "--config", str(path)]):
             self.assertEqual(main(), 2)
         self.assertEqual((self.shared / "a/save.sav").read_text(), "save")
         self.assertFalse(local.exists())
