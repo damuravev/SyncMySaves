@@ -2,7 +2,7 @@
   "description": "Исходные запросы оформления SaveSync и запросы подготовки оформления SyncMySaves 1.5.1–1.5.2. Все правки итогового оформления объединены в версии 1.5.2; промежуточные варианты сохранены только как происхождение изображений.",
   "generator": "Встроенный инструмент image_gen; без CLI и API-ключа.",
   "reference_convention": "request:<id> обозначает исходный результат предыдущего запроса до масштабирования. Пути файлов указаны от корня репозитория. conversation:user-layout-sketch обозначает эскиз, приложенный пользователем в чате; он использован только как ориентир расположения. SHA-256 источников в запросах относится к файлам на момент редактирования; сжатие без потерь меняет хеш упаковки, но не пиксели. Хеши до и после сжатия приведены в lossless_optimization.",
-  "export": "Пропорциональное масштабирование; при необходимости центральная обрезка лишнего края до точного размера. Альфа-канал PNG сохраняется; версия JPEG генерируется с непрозрачным фоном отдельно. После экспорта готовые изображения сжаты без потерь: размеры, исходные пиксели, прозрачность и метаданные сохранены.",
+  "export": "Широкая обложка Steam экспортирована из исходника image_gen 1834×858 в 920×430 с Lanczos и адаптивной выходной резкостью CAS 0.70 в RGB; выбранный результат сохранён в PNG без потерь. Для остальных изображений выполнено пропорциональное масштабирование до целевого размера, при необходимости центральная обрезка лишнего края; их сжатие без потерь сохраняет размеры, исходные пиксели, прозрачность и метаданные. Альфа-канал PNG сохраняется; версия JPEG подготовлена с непрозрачным фоном отдельно.",
   "edits_1_5_2": [
     {
       "id": "volumetric-playnite-connections",
@@ -176,6 +176,34 @@
       ],
       "reference_sha256": "c3bd9479bffa6c21e8203e80b11b3684cb9ca78fa14b8a521979e703c7d678ea",
       "note": "Итоговое единое прямое начертание SyncMySaves по эталонному логотипу; цвета и композиция сохранены. Сам прозрачный логотип не изменяется."
+    },
+    {
+      "id": "crisp-steam-header",
+      "prompt": "Use case: precise-object-edit. Professional clarity/focus restoration of the attached Steam wide library cover. IMAGE 1 is the EDIT TARGET, the existing 920x430 cover. IMAGE 2 is the APPROVED DETAIL/SHARPNESS REFERENCE, the Playnite background of the same scene. Improve the perceived clarity and fine rendering of Image 1 to the same crisp clean quality as Image 2, while keeping the complete existing Image 1 composition and visual identity. Restore well-defined small details on the handheld's buttons, thumbsticks, trackpads, vents and case edges, the PC's fan grille and interior hardware, outer case seams and reflections; make the wordmark edges and cloud/floppy/sync emblem clean and crisply resolved. Retain natural soft-focus background bokeh and smooth blue glow; prioritize high-quality fine detail, restrained microcontrast and precise edges without artificial oversharpening. The image must look noticeably crisper at its final 920x430 display size. NO white sharpening fringes, ringing, duplicated edges, gritty noise, excessive texture, hard clipping or exaggerated bloom. STRICT INVARIANTS: do not move, resize, add, remove, redesign or recompose ANY object; retain the exact devices, their relative sizes/positions, full silhouettes and outer margins. Preserve exact title \"SyncMySaves\", its UPRIGHT non-italic letterforms, cyan-to-blue Sync and white MySaves, exact title/logomark placement and size. Preserve the smooth main cloud, floppy disk and single LEFT-headed sync arrow; retain the two short luminous streams from the shared bottom-center cloud origin and their geometry. Keep the screen emblem unchanged. Preserve dark navy/electric-blue/cyan palette, original light levels, floor and reflections, camera angle and full original crop. Use Image 2 only to recover clarity, material/edge definition and coherent details, never copy its different aspect ratio or remove the title. No text changes, labels, new symbols, border or watermark. Produce one polished opaque PNG of exactly the same wide composition, aspect ratio 920:430. Render finely at approximately 1840x860 or higher in that ratio for a high-quality final export at exactly 920x430.",
+      "references": [
+        "docs/pictures/Широкая_обложка_Steam_920x430.png",
+        "docs/pictures/Фон_Playnite_2560x1440.png"
+      ],
+      "transparent_background": false,
+      "note": "Широкая обложка экспортирована из исходника image_gen 1834×858 в точный размер 920×430 через Lanczos с выходной адаптивной резкостью CAS 0.70 в RGB. Вариант выбран при масштабе 100% из контрольного Lanczos, CAS 0.40, CAS 0.70 и Unsharp 0.65. Компрессия PNG после экспорта не меняет пиксели.",
+      "source_sha256": {
+        "docs/pictures/Широкая_обложка_Steam_920x430.png": "73ba7f3488bff3ab6ad0f229fcd62fab02d9c24bbd39511a132e65ff9fed0c6f",
+        "docs/pictures/Фон_Playnite_2560x1440.png": "54991b3e1315daff9978e0b9db7309e4ce9d4fdc65d76404182155dd398412f5"
+      },
+      "final_export": {
+        "method": "Lanczos и адаптивная резкость CAS в целевом размере",
+        "tool": "FFmpeg 7.0",
+        "source_width": 1834,
+        "source_height": 858,
+        "source_sha256": "713ad37ca49519bb8f8a91cf8ad0bc9e0316a6588cc7da1852d55d3819174d44",
+        "width": 920,
+        "height": 430,
+        "filter": "format=gbrp,scale=920:430:flags=lanczos+accurate_rnd+bitexact,cas=strength=0.70,setsar=1,format=rgb24",
+        "encoder_prediction": "mixed",
+        "bytes": 540337,
+        "sha256": "9faeb6bbd509f1632b671fd0a22ed9609faab30e722157b9b426c2e29794e9e4",
+        "additional_compression": true
+      }
     }
   ],
   "edits_1_5_1": [
@@ -392,7 +420,7 @@
       "format": "PNG",
       "alpha": false,
       "request": "header",
-      "edit_request": "upright-logo-font-header"
+      "edit_request": "crisp-steam-header"
     },
     {
       "file": "docs/pictures/Иконка_Steam_256x256.png",
@@ -514,11 +542,11 @@
   ],
   "lossless_optimization": {
     "version": "1.5.2",
-    "scope": "docs/pictures; архив docs/Pictures_backup не изменяется",
+    "scope": "Сводный отчёт актуальных файлов docs/pictures; широкая обложка экспортирована в 920×430 с Lanczos/CAS и проверена до и после PNG-упаковки, остальные восемь файлов сохраняют прежнюю проверенную оптимизацию. Архив docs/Pictures_backup не изменяется.",
     "decoder": "Pillow 12.3.0",
     "verification": "Размеры, режим, исходные пиксели, RGBA, ICC и EXIF совпадают. Для PNG все блоки, кроме IDAT, сохранены побайтно.",
-    "before_bytes": 10843019,
-    "after_bytes": 8222022,
+    "before_bytes": 10874344,
+    "after_bytes": 8325045,
     "changed_files": 9,
     "files": [
       {
@@ -691,28 +719,30 @@
       },
       {
         "file": "docs/pictures/Широкая_обложка_Steam_920x430.png",
-        "before_bytes": 556743,
-        "after_bytes": 437314,
-        "saved_bytes": 119429,
-        "saved_percent": 21.45,
-        "method": "исходные фильтры PNG; zlib 9/HUFFMAN_ONLY",
+        "before_bytes": 588068,
+        "after_bytes": 540337,
+        "saved_bytes": 47731,
+        "saved_percent": 8.12,
         "changed": true,
-        "before_sha256": "7c6803c9525fe25cbc3120a2f0241e528f9bc85b00ec32d664b13fd225cabb10",
-        "after_sha256": "73ba7f3488bff3ab6ad0f229fcd62fab02d9c24bbd39511a132e65ff9fed0c6f",
+        "method": "исходные фильтры PNG; zlib 9/HUFFMAN_ONLY",
+        "before_sha256": "7356c430a02086877c18179b34ba58da504ba3947992bb39a0733ba2a915e286",
+        "after_sha256": "9faeb6bbd509f1632b671fd0a22ed9609faab30e722157b9b426c2e29794e9e4",
         "format": "PNG",
         "mode": "RGB",
         "size": [
           920,
           430
         ],
-        "pixels_sha256": "a37944416c3de3c5cdbeac1528b1f38362fdd896daf14bf7686b28c85fa912ae",
-        "rgba_sha256": "fd5a5627754690721bb465ab1b3d9b76efbea9a76acea3377f46a1c0d9a846a2",
+        "pixels_sha256": "a8368a21bce6ddb7a94ddc060d383f9f583c23f7da465fb77cfe3d2560dcd280",
+        "rgba_sha256": "e6c2c670c4e91afe28c7996ee188026721f46fe57d3c056bc01c48960b050f8c",
         "icc_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "exif_sha256": "1ecb9c340b3912a7e3cb7a774fce9203db8502fe8341e56166ed748fa0e6fa8b"
+        "exif_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "edit_request": "crisp-steam-header",
+        "note": "Пиксели сравниваются до и после упаковки финального экспорта 920×430 с Lanczos/CAS. Изменение размера и резкости предшествует lossless-проверке."
       }
     ],
-    "saved_bytes": 2620997,
-    "saved_percent": 24.17,
+    "saved_bytes": 2549299,
+    "saved_percent": 23.44,
     "independent_verification": {
       "png_scanlines_identical": true,
       "png_non_idat_chunks_identical": true,
