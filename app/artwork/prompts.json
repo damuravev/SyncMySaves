@@ -1,8 +1,183 @@
 {
-  "description": "Исходные запросы оформления SaveSync и запросы подготовки оформления SyncMySaves 1.5.1. Промежуточные варианты сохранены как история происхождения изображений.",
+  "description": "Исходные запросы оформления SaveSync и запросы подготовки оформления SyncMySaves 1.5.1–1.5.2. Все правки итогового оформления объединены в версии 1.5.2; промежуточные варианты сохранены только как происхождение изображений.",
   "generator": "Встроенный инструмент image_gen; без CLI и API-ключа.",
-  "reference_convention": "request:<id> обозначает исходный результат предыдущего запроса до масштабирования. Пути файлов указаны от корня репозитория. conversation:user-layout-sketch обозначает эскиз, приложенный пользователем в чате; он использован только как ориентир расположения.",
-  "export": "Пропорциональное масштабирование; при необходимости центральная обрезка лишнего края до точного размера. Альфа-канал PNG сохраняется; версия JPEG генерируется с непрозрачным фоном отдельно.",
+  "reference_convention": "request:<id> обозначает исходный результат предыдущего запроса до масштабирования. Пути файлов указаны от корня репозитория. conversation:user-layout-sketch обозначает эскиз, приложенный пользователем в чате; он использован только как ориентир расположения. SHA-256 источников в запросах относится к файлам на момент редактирования; сжатие без потерь меняет хеш упаковки, но не пиксели. Хеши до и после сжатия приведены в lossless_optimization.",
+  "export": "Пропорциональное масштабирование; при необходимости центральная обрезка лишнего края до точного размера. Альфа-канал PNG сохраняется; версия JPEG генерируется с непрозрачным фоном отдельно. После экспорта готовые изображения сжаты без потерь: размеры, исходные пиксели, прозрачность и метаданные сохранены.",
+  "edits_1_5_2": [
+    {
+      "id": "volumetric-playnite-connections",
+      "prompt": "Use case: precise-object-edit. Make a tightly localized professional image edit. Image 1 is the EDIT TARGET; images 2 and 3 are STYLE REFERENCES ONLY for the luminous data streams. Replace ONLY the thin pencil-like device-to-cloud connection lines in image 1 with the same rich, volumetric electric-blue/cyan data streams visible in the references: a small bundle of 3–4 distinct smooth flowing filaments per connection, bright icy cyan-white cores, saturated electric-blue light around them, soft layered bloom, subtle travelling pulses and a restrained scattering of tiny luminous square data particles. The light must feel rendered within the scene, with thickness, depth, and local glow, rather than thin lines drawn on top. Follow the same SHORT existing routes and visible endpoints: one independent connection from cloud lower-left to handheld top, one independent connection from cloud lower-right to desktop tower left side near fan. Keep both connections visibly separate and touching their correct devices. Replace the old large arrowheads with the small embedded directional accents of the portrait reference, without making the streams a diagram. Keep the glow controlled and leave hardware details visible. STRICT INVARIANTS: preserve original exact layout, subject positions and scale, cloud and every floppy/sync emblem, device bodies and controls, screen contents, background columns, floor texture and reflections, camera angle, dark navy/electric-blue palette. Do not move, resize, redesign, add, or remove any object. Do not copy reference layouts, hardware, text, extra file/folder symbols, or long looping routes. No watermark, border, extra objects, or new wording. Opaque PNG. Asset: Playnite background. Preserve exact 16:9 aspect ratio; final target 2560x1440. The LEFT 40% must stay dark quiet negative space, no title or standalone logo. All edited data streams stay within the small original gaps of the existing compact device/cloud group on the right. No words anywhere.",
+      "transparent_background": false,
+      "references": [
+        "docs/pictures/Фон_Playnite_2560x1440.png",
+        "docs/pictures/Баннер_Steam_1920x620.png",
+        "docs/pictures/Обложка_Steam_Playnite_600x900.png"
+      ],
+      "note": "Промежуточный вариант фона с объёмными потоками; маршрут правой связи уточнён отдельным запросом."
+    },
+    {
+      "id": "volumetric-header-connections",
+      "prompt": "Use case: precise-object-edit. Make a tightly localized professional image edit. Image 1 is the EDIT TARGET; images 2 and 3 are STYLE REFERENCES ONLY for the luminous data streams. Replace ONLY the thin pencil-like device-to-cloud connection lines in image 1 with the same rich, volumetric electric-blue/cyan data streams visible in the references: a small bundle of 3–4 distinct smooth flowing filaments per connection, bright icy cyan-white cores, saturated electric-blue light around them, soft layered bloom, subtle travelling pulses and a restrained scattering of tiny luminous square data particles. The light must feel rendered within the scene, with thickness, depth, and local glow, rather than thin lines drawn on top. Follow the same SHORT existing routes and visible endpoints: one independent connection from cloud lower-left to handheld top, one independent connection from cloud lower-right to desktop tower left side near fan. Keep both connections visibly separate and touching their correct devices. Replace the old large arrowheads with the small embedded directional accents of the portrait reference, without making the streams a diagram. Keep the glow controlled and leave hardware details visible. STRICT INVARIANTS: preserve original exact layout, subject positions and scale, cloud and every floppy/sync emblem, device bodies and controls, screen contents, background columns, floor texture and reflections, camera angle, dark navy/electric-blue palette. Do not move, resize, redesign, add, or remove any object. Do not copy reference layouts, hardware, text, extra file/folder symbols, or long looping routes. No watermark, border, extra objects, or new wording. Opaque PNG. Asset: Steam wide library cover. Preserve exact original 920:430 aspect ratio; final target 920x430. Keep the entire left cloud/floppy logomark and exact wordmark \"SyncMySaves\" absolutely unchanged, with cyan-blue \"Sync\" and white \"MySaves\", identical typography and spacing. The only edit is the two data stream bundles inside the existing small gaps between cloud and devices on the right. Do not let any stream, bloom, or particle overlap the title.",
+      "transparent_background": false,
+      "references": [
+        "docs/pictures/Широкая_обложка_Steam_920x430.png",
+        "docs/pictures/Баннер_Steam_1920x620.png",
+        "docs/pictures/Обложка_Steam_Playnite_600x900.png"
+      ],
+      "note": "Промежуточный вариант обложки с объёмными потоками; итоговая композиция уточнена отдельным запросом."
+    },
+    {
+      "id": "volumetric-header-connections-framing",
+      "prompt": "Use case: precise-object-edit. Image 1 is the ORIGINAL WIDE COVER and the ONLY composition/geometry/text edit target. Image 2 is a previous generated variation whose luminous stream rendering is useful, but its PC is cropped and its composition is WRONG: never copy its cropping or object placement. Images 3 and 4 are style references for rich cyan/electric-blue light streams. Produce the same complete artwork as Image 1, preserving every object position, original size, original proportions and camera framing. CRITICAL: the desktop tower must remain entirely visible, exactly in its ORIGINAL position at the right, with its full right edge ending around 97.5% of canvas width and a dark 2.5% margin before the right border; the full tower top, bottom and feet must be visible. Do not zoom, shift, enlarge or crop any object. Keep the left logo and EXACT single title \"SyncMySaves\" untouched, same font, scale and spacing. Preserve cloud, original emblems, handheld body/controls/screen, floor, dark background and columns. ONLY replace the two existing thin data connections with richer volumetric neon streams like references 2–4. Each connection should be a short elegant bundle of 3–4 close but distinct bright cyan-white curved light filaments, surrounded by saturated electric blue soft bloom, with small moving light pulses and a few luminous square data particles. Match the original SHORT paths and original endpoints of Image 1: cloud lower-left down-left to handheld top; cloud lower-right gently bending right to the LEFT OUTER SILHOUETTE of the tower below its fan, ABOVE the handheld. Do not draw lines inside the PC, over the fan, or across the hardware. Retain two clearly independent connections. Make them dimensional and integrated with the scene, not pencil strokes or diagram arrows. Small embedded arrow accents only, no large standalone arrowheads. Streams must be a richer/brighter version of the existing routes, not longer or more wavy. No new files/folders, hardware, titles, labels, words, watermarks, frame, or layout changes. Opaque PNG. Preserve original wide 920:430 aspect ratio and the original complete scene from Image 1. Final target 920x430.",
+      "transparent_background": false,
+      "references": [
+        "docs/pictures/Широкая_обложка_Steam_920x430.png",
+        "request:volumetric-header-connections",
+        "docs/pictures/Баннер_Steam_1920x620.png",
+        "docs/pictures/Обложка_Steam_Playnite_600x900.png"
+      ],
+      "note": "Промежуточная попытка сохранить полное кадрирование корпуса ПК."
+    },
+    {
+      "id": "volumetric-header-connections-original-layout",
+      "prompt": "Use case: precise-object-edit. Edit the attached ORIGINAL 920x430 Steam cover locally. Preserve the entire original canvas and scene, no zoom and no cropping. Change ONLY the two short thin cyan lines joining the floating cloud to the handheld and desktop PC. Replace each thin line with 3 close flowing luminous cyan/electric-blue filaments, with bright icy-white cores, soft blue bloom, a few tiny glowing square particles, dimensional cinematic light. Match the rich glowing data streams in the banner/portrait series, not pencil-like strokes. Keep the original endpoints and short route: lower-left of cloud to top-left of handheld, lower-right of cloud to the OUTER LEFT EDGE of the PC below the fan and above handheld. The right stream STOPS at the left edge of the PC and never crosses the fan. No large arrowheads. ABSOLUTELY EVERYTHING ELSE MUST MATCH THE ATTACHED IMAGE: exact original complete PC with its full right edge, TOP, FRONT, BOTTOM and feet visible INSIDE the canvas with the existing dark margin at right; original handheld position, size, buttons and its screen's TEXTURED cloud/floppy emblem; original floating textured cloud and emblem; original floor, reflections, background, camera and color palette; exact original left emblem and exact single title \"SyncMySaves\". Do not move or enlarge devices, cloud, title or logo. No new objects or text. Keep original wide aspect 920:430. Final output should be the attached original cover with only richer, thicker luminous streams. Opaque PNG.",
+      "transparent_background": false,
+      "references": [
+        "docs/pictures/Широкая_обложка_Steam_920x430.png"
+      ],
+      "note": "Итоговая широкая обложка: полное кадрирование ПК, короткие объёмные световые потоки с частицами."
+    },
+    {
+      "id": "volumetric-playnite-connections-original-route",
+      "prompt": "Use case: precise-object-edit. Edit the attached ORIGINAL Playnite wallpaper locally. Preserve the entire original canvas and scene, no zoom or cropping. Change ONLY the two short thin cyan lines joining the floating cloud to the handheld and desktop PC. Replace each thin line with a small bundle of 3 close flowing luminous cyan/electric-blue filaments, with bright icy-white cores, soft blue bloom, a few tiny glowing square particles, dimensional cinematic light. Match the rich glowing data streams in the banner/portrait series, not pencil-like strokes. Keep the original endpoints and short route exactly: cloud lower-left down-left to top-left edge of handheld; cloud lower-right GENTLY DOWN THEN RIGHT to the OUTER LEFT VERTICAL EDGE of the PC BELOW the fan and slightly ABOVE the handheld. CRITICAL RIGHT ROUTE: the endpoint on the case must be LOWER in the picture than its starting point on the cloud, roughly at 53–55% of full image height. It must never curve UP toward the fan. The right stream STOPS at the left silhouette edge of the PC, below the fan; it does not cross the fan or continue inside the PC hardware. Make right connection a small descending rounded elbow in the original gap. No large arrowheads, only tiny embedded light accents. ABSOLUTELY EVERYTHING ELSE MUST MATCH THE ATTACHED IMAGE: exact original full PC with right margin, original handheld position, size, buttons and its screen's textured cloud/floppy emblem; original floating textured cloud and floppy/sync emblem; original floor, reflections, background columns, camera and color palette. Do not move or enlarge devices or cloud. Preserve LEFT 40% as quiet dark navy empty area. No title, words, new objects or text. Keep exact original 16:9 framing. Final output should be the attached original wallpaper with only richer, thicker luminous streams. Final target 2560x1440 opaque PNG.",
+      "transparent_background": false,
+      "references": [
+        "docs/pictures/Фон_Playnite_2560x1440.png"
+      ],
+      "note": "Итоговый фон Playnite: объёмные потоки и короткая правая связь с краем корпуса ПК под вентилятором."
+    },
+    {
+      "id": "shared-root-playnite-streams",
+      "prompt": "Use case: precise-object-edit. Image 1 is the artwork to EDIT. Images 2 (portrait cover), 3 and 4 (same panoramic banner at two resolutions) are the user's approved STYLE REFERENCES for the DATA LIGHT STREAMS. Rework ONLY the cloud-to-device connections in Image 1, matching the approved references much more faithfully. Remove the current bright striped cable-like paths and their big arrowheads completely. NEW GEOMETRY: BOTH connections must originate together at ONE SINGLE SHARED ATTACHMENT AREA at the BOTTOM CENTER of the floating cloud, directly beneath the floppy/sync emblem. Show a very short common descending root from that underside center, then split gracefully into TWO short flowing branches: one bends down-left into the handheld top edge, the other bends right and slightly down into the desktop tower outer LEFT case edge BELOW its fan and ABOVE the handheld. The cloud's side edges must have NO separate outgoing streams. The shared underside origin must be unmistakable. Keep both branches compact, approximately half to one cloud-width long, with a single gentle bend, avoiding long loops or wide detours. STYLE: closely imitate the elegant blue light trails in the approved portrait and banners: softly curved individual tapering streaks with natural differences in spacing and brightness, cyan highlights inside rich electric-blue radiance, translucent depth, delicate travelling points and occasional small glowing squares. Give the flow breadth through softly glowing light and softly spaced rays, as in the references, while retaining visible dark gaps between strands. Keep the white highlights restrained, blue dominant, no harsh white tube, no thick neon hose, no evenly spaced striped pipes, no large triangular arrowheads, no diagram connectors. This should look like the same cinematic rendered data-light from the reference artwork, seamlessly lighting its surroundings. Preserve the existing compact overall scene, hardware, devices, screen contents, all emblems, background, floor, reflections, camera framing, object proportions and palette. Allow only a very small cloud position adjustment if needed to balance the short shared-root flow. The full desktop and handheld must remain inside frame with margins, never crop them. Do not add reference text, file/folder icons or objects. No new hardware, labels, watermark or border. Opaque PNG. Asset: Playnite wallpaper, exact 16:9, final 2560x1440. Preserve the quiet dark LEFT 40% for library interface; all main content and both compact streams remain on the right. No title or words anywhere. Keep the handheld screen's textured cloud/floppy/sync emblem.",
+      "transparent_background": false,
+      "references": [
+        "docs/pictures/Фон_Playnite_2560x1440.png",
+        "docs/pictures/Обложка_Steam_Playnite_600x900.png",
+        "docs/pictures/Баннер_Steam_1920x620.png",
+        "docs/pictures/Баннер_Steam_3840x1240.png"
+      ],
+      "note": "Первый вариант фона 1.5.2: общий выход потоков снизу облака; наконечники уточнены следующими запросами."
+    },
+    {
+      "id": "shared-root-header-streams",
+      "prompt": "Use case: precise-object-edit. Image 1 is the artwork to EDIT. Images 2 (portrait cover), 3 and 4 (same panoramic banner at two resolutions) are the user's approved STYLE REFERENCES for the DATA LIGHT STREAMS. Rework ONLY the cloud-to-device connections in Image 1, matching the approved references much more faithfully. Remove the current bright striped cable-like paths and their big arrowheads completely. NEW GEOMETRY: BOTH connections must originate together at ONE SINGLE SHARED ATTACHMENT AREA at the BOTTOM CENTER of the floating cloud, directly beneath the floppy/sync emblem. Show a very short common descending root from that underside center, then split gracefully into TWO short flowing branches: one bends down-left into the handheld top edge, the other bends right and slightly down into the desktop tower outer LEFT case edge BELOW its fan and ABOVE the handheld. The cloud's side edges must have NO separate outgoing streams. The shared underside origin must be unmistakable. Keep both branches compact, approximately half to one cloud-width long, with a single gentle bend, avoiding long loops or wide detours. STYLE: closely imitate the elegant blue light trails in the approved portrait and banners: softly curved individual tapering streaks with natural differences in spacing and brightness, cyan highlights inside rich electric-blue radiance, translucent depth, delicate travelling points and occasional small glowing squares. Give the flow breadth through softly glowing light and softly spaced rays, as in the references, while retaining visible dark gaps between strands. Keep the white highlights restrained, blue dominant, no harsh white tube, no thick neon hose, no evenly spaced striped pipes, no large triangular arrowheads, no diagram connectors. This should look like the same cinematic rendered data-light from the reference artwork, seamlessly lighting its surroundings. Preserve the existing compact overall scene, hardware, devices, screen contents, all emblems, background, floor, reflections, camera framing, object proportions and palette. Allow only a very small cloud position adjustment if needed to balance the short shared-root flow. The full desktop and handheld must remain inside frame with margins, never crop them. Do not add reference text, file/folder icons or objects. No new hardware, labels, watermark or border. Opaque PNG. Asset: wide Steam library cover, exact 920:430 aspect, final 920x430. Preserve the entire left cloud/floppy logomark and exact title \"SyncMySaves\" verbatim, same size, font, spacing, cyan-blue Sync and white MySaves, fully legible with margins. Keep the new shared-root cloud/device flow confined to the right group, clear of the title. The full right edge of the PC must end before 97.5% canvas width with a dark outer margin. Preserve original textured cloud/sync emblem on handheld screen.",
+      "transparent_background": false,
+      "references": [
+        "docs/pictures/Широкая_обложка_Steam_920x430.png",
+        "docs/pictures/Обложка_Steam_Playnite_600x900.png",
+        "docs/pictures/Баннер_Steam_1920x620.png",
+        "docs/pictures/Баннер_Steam_3840x1240.png"
+      ],
+      "note": "Итоговая широкая обложка 1.5.2: два коротких потока из общей точки под центром облака."
+    },
+    {
+      "id": "shared-root-playnite-light-pulses",
+      "prompt": "Use case: precise-object-edit. Image 1 is the EDIT TARGET: the new Playnite wallpaper with both data streams originating at the cloud's bottom-center. Image 2 is the new wide cover, STYLE REFERENCE for the same flowing light. Images 3 and 4 are the approved portrait/banner light-style references. Make one small localized polish to image 1: REMOVE the large bright WHITE TRIANGULAR ARROWHEADS at the end of the cloud-to-desktop stream and at the handheld endpoint. Replace those triangular arrowheads with soft small CYAN LIGHT PULSES naturally embedded in the data strands, like the wide-cover and banner references. Keep the stream bodies, routes, thickness, existing particles and restrained blue glow; the new pulse should blend into the strand and must not become a large white starburst. Preserve the single shared origin directly at the bottom center of the cloud, short left branch down-left into handheld, short right branch curving to PC outer case edge below fan, with no side-of-cloud connection. Preserve absolutely all other artwork: framing, proportions, positions, cloud and floppy/sync emblems, devices including their full outline, handheld screen, controls, background columns, floor and reflections. Do not recompose, add objects, text or logos, do not move the cloud, do not lengthen either connection. Quiet dark left 40% stays exactly as it is. Full original 16:9 framing, final 2560x1440 opaque PNG.",
+      "references": [
+        "request:shared-root-playnite-streams",
+        "request:shared-root-header-streams",
+        "docs/pictures/Обложка_Steam_Playnite_600x900.png",
+        "docs/pictures/Баннер_Steam_1920x620.png"
+      ],
+      "transparent_background": false,
+      "note": "Промежуточная правка фона: крупные стрелки заменены световыми импульсами."
+    },
+    {
+      "id": "shared-root-playnite-clean-endpoints",
+      "prompt": "Use case: precise-object-edit. Make ONLY this tiny local cleanup to the attached Playnite wallpaper. Remove the TWO conspicuous bright white/cyan circular endpoint dots: the dot where the left light stream meets the handheld top, and the dot where the right light stream meets the PC case edge. The light strands must simply finish naturally against the devices at their existing endpoints, the same normal strand thickness and brightness as the preceding centimeter of strand. No endpoint circle, no glowing ball, no terminal marker, no diamond, no arrowhead, no starburst or hotspot. Do not replace the dots with any other symbol. Preserve all existing light stream bodies, smooth short branch routes and the single shared bottom-center cloud origin EXACTLY. Preserve every other pixel of the composition as closely as possible: devices, cloud, emblems, screen, title-free dark left space, background, reflective floor, palette and framing. Do not redesign or reposition anything. Same 16:9 canvas, final 2560x1440 opaque PNG.",
+      "references": [
+        "request:shared-root-playnite-light-pulses"
+      ],
+      "transparent_background": false,
+      "note": "Итоговый фон 1.5.2: компактные потоки с общим выходом под облаком и сдержанными окончаниями у устройств."
+    },
+    {
+      "id": "playnite-from-approved-header",
+      "prompt": "Use case: compositing. FORMAT ADAPTATION of the attached APPROVED Steam wide cover into a Playnite wallpaper. The attached cover is the ONLY visual source and edit target. Make a faithful 16:9 adaptation of THIS EXACT ARTWORK, not a new interpretation. Transfer the entire right-hand group as one unchanged coherent unit: the SAME desktop PC tower (same case, fan, internals, viewing angle and blue lights), the SAME black handheld (same shape, perspective, buttons and screen graphic), the SAME small floating cloud with its floppy/sync emblem, and the SAME TWO short flowing data-light branches emerging together at the cloud's bottom center. Preserve their relative placement, proportions, distances, line curvature and glow exactly as in the approved cover. Keep cloud modest in size relative to devices, never enlarge or redesign it. Use the SAME ENVIRONMENT as the cover: smooth dark blue reflective floor with subtle shallow horizontal ripples, clean soft electric-blue reflections, midnight-navy atmosphere and slender defocused vertical blue light columns. Preserve the source's polished smooth rendering and restrained light; no new textures or floor redesign. Adapt framing to 16:9 primarily by extending the existing environment ABOVE and BELOW, keeping the right-hand device/cloud group intact, complete and with comfortable outer margins. On the LEFT remove the standalone cloud logomark AND the entire title SyncMySaves cleanly, replacing them with a seamless continuation of that same cover's dark environment. The LEFT 40% should remain very quiet dark navy for the Playnite interface, with only soft subtle background ambience. Keep the cloud/floppy/sync emblems INSIDE the floating cloud and ON the handheld screen; remove only the standalone left branding. Do not use or reproduce any previous Playnite wallpaper. Do not change object design, cloud texture, stream paths, relative sizes, hardware layout or viewpoint. No rocky/cracked/pebbly floor, no thick arrowheads, no new objects or labels. Absolutely no title, words, standalone logo, watermark, border or panels. One cohesive opaque PNG wallpaper, exact 16:9, final target 2560x1440 pixels. The approved wide-cover file itself is only a reference and must remain unmodified.",
+      "references": [
+        "docs/pictures/Широкая_обложка_Steam_920x430.png"
+      ],
+      "transparent_background": false,
+      "source_sha256": "c4e4503226cf1d09a6e097060abaffa4b29745e05e9a2323096ae4fa54bd3784",
+      "note": "Итоговый фон Playnite 1.5.2: сцена и окружение утверждённой широкой обложки адаптированы к 16:9 без названия и отдельного логотипа слева. Сама широкая обложка сохранена побайтно; финальный фон экспортирован в 2560×1440."
+    },
+    {
+      "id": "banner-cloud-portrait",
+      "prompt": "Use case: precise-object-edit. Make ONE strictly localized cloud replacement. Image 1 is the EDIT TARGET. Images 2 and 3 are the SAME approved panoramic banner at two resolutions, and are SHAPE/APPEARANCE REFERENCES ONLY for the MAIN FLOATING CLOUD at the center of the banner. In Image 1 replace ONLY the large floating fluffy/textured cloud with that banner's smooth neon-outline cloud/floppy/sync emblem: an elegant clean cyan/electric-blue glowing cloud outline enclosing a smooth very dark navy interior, the white/icy-blue floppy disk in the middle, and ONE cyan curved synchronization arrow underneath the disk with its SINGLE arrowhead on the LEFT and plain tail on the right. Faithfully match the banner cloud's rounded silhouette, fine intense cyan rim, restrained blue halo, clean smooth interior and crisp emblem proportions. Remove all billowing volumetric/rocky/bumpy cloud material inside the old cloud; the replacement is a luminous outlined symbol like the banner, not a 3D vapor cloud. Keep the entire replacement in the EXACT existing position and bounding area of Image 1's MAIN floating cloud, same overall scale and center, with no scene recomposition. The existing light streams must meet the bottom-center of the replacement naturally at the SAME attachment point, with absolutely no changes to their curvature, shared origin, length, particles or brightness. Preserve EVERY OTHER element: devices including exact bodies/controls/screen graphics and their sizes/positions, all background columns, floor texture, reflections, lighting, camera angle, framing, margins, any title/branding, and all small logomarks. Do NOT modify any cloud emblems on device SCREENS or in standalone title LOGOS; edit only the MAIN FLOATING cloud above the devices. Do not copy reference banner's hardware, background, side-by-side layout or additional streams. No added objects, words, labels, watermark or border. Preserve original aspect ratio, opaque PNG. Asset: portrait Steam/Playnite cover, exact 2:3, final 600x900. Keep the exact top title \"SyncMySaves\" and its left logomark untouched, cyan-blue Sync and white MySaves. Keep file/folder symbols at right and all transfer paths completely unchanged.",
+      "references": [
+        "docs/pictures/Обложка_Steam_Playnite_600x900.png",
+        "docs/pictures/Баннер_Steam_1920x620.png",
+        "docs/pictures/Баннер_Steam_3840x1240.png"
+      ],
+      "transparent_background": false,
+      "note": "Промежуточная вертикальная обложка: фактурное главное облако заменено контурным; яркий контур уточнён следующим запросом."
+    },
+    {
+      "id": "banner-cloud-playnite",
+      "prompt": "Use case: precise-object-edit. Make ONE strictly localized cloud replacement. Image 1 is the EDIT TARGET. Images 2 and 3 are the SAME approved panoramic banner at two resolutions, and are SHAPE/APPEARANCE REFERENCES ONLY for the MAIN FLOATING CLOUD at the center of the banner. In Image 1 replace ONLY the large floating fluffy/textured cloud with that banner's smooth neon-outline cloud/floppy/sync emblem: an elegant clean cyan/electric-blue glowing cloud outline enclosing a smooth very dark navy interior, the white/icy-blue floppy disk in the middle, and ONE cyan curved synchronization arrow underneath the disk with its SINGLE arrowhead on the LEFT and plain tail on the right. Faithfully match the banner cloud's rounded silhouette, fine intense cyan rim, restrained blue halo, clean smooth interior and crisp emblem proportions. Remove all billowing volumetric/rocky/bumpy cloud material inside the old cloud; the replacement is a luminous outlined symbol like the banner, not a 3D vapor cloud. Keep the entire replacement in the EXACT existing position and bounding area of Image 1's MAIN floating cloud, same overall scale and center, with no scene recomposition. The existing light streams must meet the bottom-center of the replacement naturally at the SAME attachment point, with absolutely no changes to their curvature, shared origin, length, particles or brightness. Preserve EVERY OTHER element: devices including exact bodies/controls/screen graphics and their sizes/positions, all background columns, floor texture, reflections, lighting, camera angle, framing, margins, any title/branding, and all small logomarks. Do NOT modify any cloud emblems on device SCREENS or in standalone title LOGOS; edit only the MAIN FLOATING cloud above the devices. Do not copy reference banner's hardware, background, side-by-side layout or additional streams. No added objects, words, labels, watermark or border. Preserve original aspect ratio, opaque PNG. Asset: Playnite wallpaper, exact 16:9, final 2560x1440. Keep dark empty LEFT 40% unchanged, with no title or words. Preserve the approved compact device/cloud layout on the right and the two short branches from the cloud's shared underside root.",
+      "references": [
+        "docs/pictures/Фон_Playnite_2560x1440.png",
+        "docs/pictures/Баннер_Steam_1920x620.png",
+        "docs/pictures/Баннер_Steam_3840x1240.png"
+      ],
+      "transparent_background": false,
+      "note": "Итоговая замена главного плавающего облака на гладкое контурное по баннерам; композиция сохранена."
+    },
+    {
+      "id": "banner-cloud-header",
+      "prompt": "Use case: precise-object-edit. Make ONE strictly localized cloud replacement. Image 1 is the EDIT TARGET. Images 2 and 3 are the SAME approved panoramic banner at two resolutions, and are SHAPE/APPEARANCE REFERENCES ONLY for the MAIN FLOATING CLOUD at the center of the banner. In Image 1 replace ONLY the large floating fluffy/textured cloud with that banner's smooth neon-outline cloud/floppy/sync emblem: an elegant clean cyan/electric-blue glowing cloud outline enclosing a smooth very dark navy interior, the white/icy-blue floppy disk in the middle, and ONE cyan curved synchronization arrow underneath the disk with its SINGLE arrowhead on the LEFT and plain tail on the right. Faithfully match the banner cloud's rounded silhouette, fine intense cyan rim, restrained blue halo, clean smooth interior and crisp emblem proportions. Remove all billowing volumetric/rocky/bumpy cloud material inside the old cloud; the replacement is a luminous outlined symbol like the banner, not a 3D vapor cloud. Keep the entire replacement in the EXACT existing position and bounding area of Image 1's MAIN floating cloud, same overall scale and center, with no scene recomposition. The existing light streams must meet the bottom-center of the replacement naturally at the SAME attachment point, with absolutely no changes to their curvature, shared origin, length, particles or brightness. Preserve EVERY OTHER element: devices including exact bodies/controls/screen graphics and their sizes/positions, all background columns, floor texture, reflections, lighting, camera angle, framing, margins, any title/branding, and all small logomarks. Do NOT modify any cloud emblems on device SCREENS or in standalone title LOGOS; edit only the MAIN FLOATING cloud above the devices. Do not copy reference banner's hardware, background, side-by-side layout or additional streams. No added objects, words, labels, watermark or border. Preserve original aspect ratio, opaque PNG. Asset: wide Steam library cover, exact 920:430, final 920x430. Keep the exact left title \"SyncMySaves\" and its left logomark untouched, cyan-blue Sync and white MySaves. Keep the compact right group and two short flowing paths from a shared underside origin unchanged. The entire PC and handheld must remain fully within frame with the original margins; no zoom or cropping.",
+      "references": [
+        "docs/pictures/Широкая_обложка_Steam_920x430.png",
+        "docs/pictures/Баннер_Steam_1920x620.png",
+        "docs/pictures/Баннер_Steam_3840x1240.png"
+      ],
+      "transparent_background": false,
+      "note": "Итоговая замена главного плавающего облака на гладкое контурное по баннерам; композиция сохранена."
+    },
+    {
+      "id": "banner-cloud-portrait-fine-outline",
+      "prompt": "Use case: precise-object-edit. Image 1 is the edited portrait cover. Images 2 and 3 are the approved banner cloud reference at two resolutions. Make ONLY a tiny refinement to the MAIN floating cloud outline above the devices in image 1. Its cyan rim is currently too thick, like a solid neon tube. Match the banner's MUCH FINER outline: a crisp fine cyan-white luminous core, only about 1–2 pixels wide when the portrait is reduced to 600x900, surrounded by a soft diffused BLUE halo. The blue glow can be broad but the solid cyan-white contour itself must be slender like the reference, not a thick solid border. Keep the original OUTER silhouette and position of this main cloud unchanged; reduce the solid stroke thickness inward into its clean dark navy interior. Preserve the exact floppy disk and SINGLE LEFT-HEADED curved cyan arrow inside the main cloud, same sizes and positions. Preserve absolutely EVERYTHING ELSE in image 1: exact title SyncMySaves and top logomark, PC, handheld and screen logo, file/folder icons, every light stream, particles, floor, reflections, camera, margins and composition. Do not thin the top logo or screen logo, edit only the main floating cloud's contour. Do not add cloud texture, remove or move anything. Same full 2:3 portrait canvas, final 600x900 opaque PNG.",
+      "references": [
+        "request:banner-cloud-portrait",
+        "docs/pictures/Баннер_Steam_1920x620.png",
+        "docs/pictures/Баннер_Steam_3840x1240.png"
+      ],
+      "transparent_background": false,
+      "note": "Итоговая вертикальная обложка: тонкий светящийся контур главного облака с мягким ореолом по баннеру."
+    },
+    {
+      "id": "upright-logo-font-portrait",
+      "prompt": "Use case: text-localization. Image 1 is the EDIT TARGET; Image 2 is the ORIGINAL TRANSPARENT LOGO and the EXACT TYPOGRAPHY REFERENCE. Make ONE strictly localized typography edit to Image 1: replace ONLY the existing title SyncMySaves with the EXACT SAME UPRIGHT ROMAN letterforms used by the wordmark in Image 2. Faithfully transfer the logo wordmark: matching typeface, letter shapes, bold weight, proportions, kerning and rounded details. The title must be STRAIGHT, NO italic, NO oblique, NO slant or skew: all straight stems such as M and S-adjacent letter stems remain vertically upright. Text verbatim: \"SyncMySaves\" (S y n c M y S a v e s), one word, exact capitalization, shown once. Keep the logo reference's cyan-to-electric-blue gradient on \"Sync\" and bright white \"MySaves\", with the same restrained navy edging. Maintain the existing title's center and overall width in Image 1; allow its height to follow the natural proportions of the reference font, fit comfortably beside the unchanged existing logomark with the original margins. Do not stretch or shear glyphs. Change ONLY the letters of the title. Preserve the existing cloud/floppy title logomark immediately to its left exactly; do not replace, resize or move that logomark. Preserve ABSOLUTELY ALL SCENE CONTENT: main floating cloud, emblems, PC, handheld, screen graphics, controls, light streams and their shared origin, particles, file/folder symbols if present, background, floor, reflections, camera framing, device sizes and positions. No zoom, no cropping, no scene redesign. No new text, objects, border, watermark or transparent background; preserve opaque scene. Output should be the same artwork with only the corrected upright title font matching Image 2. Asset: portrait Steam/Playnite cover, full original exact 2:3 aspect, final 600x900. Title stays in its existing TOP header to the right of the emblem, without touching the floating cloud below.",
+      "transparent_background": false,
+      "references": [
+        "docs/pictures/Обложка_Steam_Playnite_600x900.png",
+        "docs/pictures/Логотип_Steam_1280x512.png"
+      ],
+      "reference_sha256": "c3bd9479bffa6c21e8203e80b11b3684cb9ca78fa14b8a521979e703c7d678ea",
+      "note": "Итоговое единое прямое начертание SyncMySaves по эталонному логотипу; цвета и композиция сохранены. Сам прозрачный логотип не изменяется."
+    },
+    {
+      "id": "upright-logo-font-header",
+      "prompt": "Use case: text-localization. Image 1 is the EDIT TARGET; Image 2 is the ORIGINAL TRANSPARENT LOGO and the EXACT TYPOGRAPHY REFERENCE. Make ONE strictly localized typography edit to Image 1: replace ONLY the existing title SyncMySaves with the EXACT SAME UPRIGHT ROMAN letterforms used by the wordmark in Image 2. Faithfully transfer the logo wordmark: matching typeface, letter shapes, bold weight, proportions, kerning and rounded details. The title must be STRAIGHT, NO italic, NO oblique, NO slant or skew: all straight stems such as M and S-adjacent letter stems remain vertically upright. Text verbatim: \"SyncMySaves\" (S y n c M y S a v e s), one word, exact capitalization, shown once. Keep the logo reference's cyan-to-electric-blue gradient on \"Sync\" and bright white \"MySaves\", with the same restrained navy edging. Maintain the existing title's center and overall width in Image 1; allow its height to follow the natural proportions of the reference font, fit comfortably beside the unchanged existing logomark with the original margins. Do not stretch or shear glyphs. Change ONLY the letters of the title. Preserve the existing cloud/floppy title logomark immediately to its left exactly; do not replace, resize or move that logomark. Preserve ABSOLUTELY ALL SCENE CONTENT: main floating cloud, emblems, PC, handheld, screen graphics, controls, light streams and their shared origin, particles, file/folder symbols if present, background, floor, reflections, camera framing, device sizes and positions. No zoom, no cropping, no scene redesign. No new text, objects, border, watermark or transparent background; preserve opaque scene. Output should be the same artwork with only the corrected upright title font matching Image 2. Asset: wide Steam cover, full original exact 920:430 aspect, final 920x430. Title stays in its existing LEFT-center area to the right of the left emblem, clear of the cloud/device group on the right. Preserve the full PC and handheld inside frame with original dark outer margins.",
+      "transparent_background": false,
+      "references": [
+        "docs/pictures/Широкая_обложка_Steam_920x430.png",
+        "docs/pictures/Логотип_Steam_1280x512.png"
+      ],
+      "reference_sha256": "c3bd9479bffa6c21e8203e80b11b3684cb9ca78fa14b8a521979e703c7d678ea",
+      "note": "Итоговое единое прямое начертание SyncMySaves по эталонному логотипу; цвета и композиция сохранены. Сам прозрачный логотип не изменяется."
+    }
+  ],
   "edits_1_5_1": [
     {
       "id": "syncmysaves-logo",
@@ -207,7 +382,8 @@
       "height": 900,
       "format": "PNG",
       "alpha": false,
-      "request": "cover-with-save-files"
+      "request": "cover-with-save-files",
+      "edit_request": "upright-logo-font-portrait"
     },
     {
       "file": "docs/pictures/Широкая_обложка_Steam_920x430.png",
@@ -215,7 +391,8 @@
       "height": 430,
       "format": "PNG",
       "alpha": false,
-      "request": "header"
+      "request": "header",
+      "edit_request": "upright-logo-font-header"
     },
     {
       "file": "docs/pictures/Иконка_Steam_256x256.png",
@@ -247,7 +424,8 @@
       "height": 1440,
       "format": "PNG",
       "alpha": false,
-      "request": "wallpaper"
+      "request": "wallpaper",
+      "edit_request": "banner-cloud-playnite"
     }
   ],
   "requests": [
@@ -333,5 +511,216 @@
       ],
       "note": "Итоговая вертикальная обложка: монитор удалён, вместо него показаны файлы и папка на линиях обмена между облаком, настольным ПК и портативным устройством."
     }
-  ]
+  ],
+  "lossless_optimization": {
+    "version": "1.5.2",
+    "scope": "docs/pictures; архив docs/Pictures_backup не изменяется",
+    "decoder": "Pillow 12.3.0",
+    "verification": "Размеры, режим, исходные пиксели, RGBA, ICC и EXIF совпадают. Для PNG все блоки, кроме IDAT, сохранены побайтно.",
+    "before_bytes": 10843019,
+    "after_bytes": 8222022,
+    "changed_files": 9,
+    "files": [
+      {
+        "file": "docs/pictures/Баннер_Steam_1920x620.png",
+        "before_bytes": 1452169,
+        "after_bytes": 1107061,
+        "saved_bytes": 345108,
+        "saved_percent": 23.77,
+        "method": "исходные фильтры PNG; zlib 9/HUFFMAN_ONLY",
+        "changed": true,
+        "before_sha256": "2da51f9e08dc2b0c2ec5f9a39790fba09338d80d7c03938a8152f80a08a170ec",
+        "after_sha256": "dbda733b0820e30737fc66c6678a9786608e3f8111ba4c1034170543a2854556",
+        "format": "PNG",
+        "mode": "RGB",
+        "size": [
+          1920,
+          620
+        ],
+        "pixels_sha256": "e6b83b9a00eca5d80c1acb96d16fe1578911f546769d8ba72cb1dab4982b57fe",
+        "rgba_sha256": "1fb4d2642438ff4d89177605a1ce28da2829e56cbc7453b13e9478e9eff62031",
+        "icc_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exif_sha256": "cbfa325695f6f04f569bf1d27128731ab9f28f5289b17e7196815c1009e0d5e8"
+      },
+      {
+        "file": "docs/pictures/Баннер_Steam_3840x1240.png",
+        "before_bytes": 4217524,
+        "after_bytes": 3140319,
+        "saved_bytes": 1077205,
+        "saved_percent": 25.54,
+        "method": "исходные фильтры PNG; zlib 9/FILTERED",
+        "changed": true,
+        "before_sha256": "332dae3d36060c957a888e1d0da6a7d1ba2af74c0eb03ea90fdc72500fdf0e92",
+        "after_sha256": "dcfa695bb3e5a8efcef4cb108c4ebf990fabe6ac6e082bc91ecfde36480db25f",
+        "format": "PNG",
+        "mode": "RGB",
+        "size": [
+          3840,
+          1240
+        ],
+        "pixels_sha256": "9025cc56872f7a6f72c2f78f09d8dbe605a3dcd1e3c5792c2d2e7df4896e95b4",
+        "rgba_sha256": "5c95648d6d044f7c696c968401a819608b822367a118807c6ac18f1cea61ea11",
+        "icc_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exif_sha256": "f49dfccd979ad57168112d2677e6a47cfda18a1c364ade79fe916ae638291b6f"
+      },
+      {
+        "file": "docs/pictures/Иконка_Playnite_128x128.png",
+        "before_bytes": 19297,
+        "after_bytes": 16657,
+        "saved_bytes": 2640,
+        "saved_percent": 13.68,
+        "method": "исходные фильтры PNG; zlib 9/RLE",
+        "changed": true,
+        "before_sha256": "afed3d51ecf941d47db7db42abc1c850902da6b1d8a8eaa71b6287b22d9deeba",
+        "after_sha256": "d4b808f47a468c42393ec86fa860c068b50afbdad47eb632b24801b176bede29",
+        "format": "PNG",
+        "mode": "RGBA",
+        "size": [
+          128,
+          128
+        ],
+        "pixels_sha256": "bb563797b863d605f2f837060dd76e78e498fd700add5f6d1d35be7b356d3807",
+        "rgba_sha256": "bb563797b863d605f2f837060dd76e78e498fd700add5f6d1d35be7b356d3807",
+        "icc_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exif_sha256": "f7ace075500977e58af8f1cdf7aebc1191e922510b5ab0fc4a214606430886f9"
+      },
+      {
+        "file": "docs/pictures/Иконка_Steam_184x184.jpg",
+        "before_bytes": 15083,
+        "after_bytes": 13601,
+        "saved_bytes": 1482,
+        "saved_percent": 9.83,
+        "method": "jpegtran: оптимизация таблиц Хаффмана и прогрессивная развёртка",
+        "changed": true,
+        "before_sha256": "d5c5b91c18a9cf64b8572a00e4f6eee14f4a6aeecc537b9df85937d973c471fc",
+        "after_sha256": "c9c86de838d226b146ccb38d11173aa1b3dbbaf9fd3e36473791de64e53b877b",
+        "format": "JPEG",
+        "mode": "RGB",
+        "size": [
+          184,
+          184
+        ],
+        "pixels_sha256": "3df487f38473fc8d03e01ec213076b578870a2a1ff7751e034af50234f4d887f",
+        "rgba_sha256": "e8a1c859cc5120956abb953d0bec56a8ea1c124eaf9054d3c45ace64c97176e0",
+        "icc_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exif_sha256": "f3b0d851dc8d9023921a0924ec6a60236e880c8f1e590d40f62f57d18003c9c6"
+      },
+      {
+        "file": "docs/pictures/Иконка_Steam_256x256.png",
+        "before_bytes": 61662,
+        "after_bytes": 51167,
+        "saved_bytes": 10495,
+        "saved_percent": 17.02,
+        "method": "исходные фильтры PNG; zlib 9/RLE",
+        "changed": true,
+        "before_sha256": "43e24dcdbb614a6529d0ead987b1cde64620eaa82f29c1db48effbe8fb867cfb",
+        "after_sha256": "08b7d3639ba0b33da8cab865405e0cf5a1c3fb9ad83f15c5979195dde7833919",
+        "format": "PNG",
+        "mode": "RGBA",
+        "size": [
+          256,
+          256
+        ],
+        "pixels_sha256": "a69393b9a7885c52bd564b8e6abf67ee324419b0a392c74a1065d584782d1f84",
+        "rgba_sha256": "a69393b9a7885c52bd564b8e6abf67ee324419b0a392c74a1065d584782d1f84",
+        "icc_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exif_sha256": "7b18a61a7e5f52129de66d7d3491bece7820e77d41aecc5bdd398a8d154e615c"
+      },
+      {
+        "file": "docs/pictures/Логотип_Steam_1280x512.png",
+        "before_bytes": 378497,
+        "after_bytes": 302192,
+        "saved_bytes": 76305,
+        "saved_percent": 20.16,
+        "method": "исходные фильтры PNG; zlib 9/RLE",
+        "changed": true,
+        "before_sha256": "c3bd9479bffa6c21e8203e80b11b3684cb9ca78fa14b8a521979e703c7d678ea",
+        "after_sha256": "0bfe11d64d30652a0db8dfa771ebba481b868e1ad415479d9d1f31da5d341e9d",
+        "format": "PNG",
+        "mode": "RGBA",
+        "size": [
+          1280,
+          512
+        ],
+        "pixels_sha256": "05e2ea4927ee4608d72eefc0033387ed25a8ab7561713666b4d62e76649cf0ce",
+        "rgba_sha256": "05e2ea4927ee4608d72eefc0033387ed25a8ab7561713666b4d62e76649cf0ce",
+        "icc_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exif_sha256": "42c16f49dd90ab65934a337121cfda3e086dbd7eefd70593a184a11ec355e9c0"
+      },
+      {
+        "file": "docs/pictures/Обложка_Steam_Playnite_600x900.png",
+        "before_bytes": 780296,
+        "after_bytes": 641389,
+        "saved_bytes": 138907,
+        "saved_percent": 17.8,
+        "method": "исходные фильтры PNG; zlib 9/HUFFMAN_ONLY",
+        "changed": true,
+        "before_sha256": "f3cf5a2e4abbd6298750e3f69b8f9f97c6f7d673d4f303bd0eb234692248beed",
+        "after_sha256": "327678e5f8ed7efcc33700a5cdcf5a0c8a373228744706ceebebc6e8687431b6",
+        "format": "PNG",
+        "mode": "RGB",
+        "size": [
+          600,
+          900
+        ],
+        "pixels_sha256": "d948c86dfbc85c92557c23c4b1e33019998fc7a38b73d6b29bb49041674b44d2",
+        "rgba_sha256": "25f1e08c95a612b787f3de50f4c7c97028bc6ae37a9e9257ce6395a0d851f9cd",
+        "icc_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exif_sha256": "bfad5983d3bca76db51068e15ad455b2b2cca3737054693f7f1d4b721c5721dc"
+      },
+      {
+        "file": "docs/pictures/Фон_Playnite_2560x1440.png",
+        "before_bytes": 3361748,
+        "after_bytes": 2512322,
+        "saved_bytes": 849426,
+        "saved_percent": 25.27,
+        "method": "исходные фильтры PNG; zlib 9/FILTERED",
+        "changed": true,
+        "before_sha256": "f837a45179a29bee98af560285f3a7badda769ba4367369237f15741fd5a38cf",
+        "after_sha256": "54991b3e1315daff9978e0b9db7309e4ce9d4fdc65d76404182155dd398412f5",
+        "format": "PNG",
+        "mode": "RGB",
+        "size": [
+          2560,
+          1440
+        ],
+        "pixels_sha256": "773b7315ce7466caf1ec69f289c36c14777cfbfcd51a1c4390ee0586f33f6640",
+        "rgba_sha256": "4692fb89ccb6f25df1c5af882538c0d13ed97125184648561590b9352d900082",
+        "icc_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exif_sha256": "834f921c9557e79fd06c7687558f88f1d66b9f2cdb937c0cd2c90f41255eb652"
+      },
+      {
+        "file": "docs/pictures/Широкая_обложка_Steam_920x430.png",
+        "before_bytes": 556743,
+        "after_bytes": 437314,
+        "saved_bytes": 119429,
+        "saved_percent": 21.45,
+        "method": "исходные фильтры PNG; zlib 9/HUFFMAN_ONLY",
+        "changed": true,
+        "before_sha256": "7c6803c9525fe25cbc3120a2f0241e528f9bc85b00ec32d664b13fd225cabb10",
+        "after_sha256": "73ba7f3488bff3ab6ad0f229fcd62fab02d9c24bbd39511a132e65ff9fed0c6f",
+        "format": "PNG",
+        "mode": "RGB",
+        "size": [
+          920,
+          430
+        ],
+        "pixels_sha256": "a37944416c3de3c5cdbeac1528b1f38362fdd896daf14bf7686b28c85fa912ae",
+        "rgba_sha256": "fd5a5627754690721bb465ab1b3d9b76efbea9a76acea3377f46a1c0d9a846a2",
+        "icc_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "exif_sha256": "1ecb9c340b3912a7e3cb7a774fce9203db8502fe8341e56166ed748fa0e6fa8b"
+      }
+    ],
+    "saved_bytes": 2620997,
+    "saved_percent": 24.17,
+    "independent_verification": {
+      "png_scanlines_identical": true,
+      "png_non_idat_chunks_identical": true,
+      "png_rgba_including_fully_transparent_rgb_identical": true,
+      "jpeg_quantization_and_sampling_identical": true,
+      "jpeg_app_com_metadata_identical": true,
+      "jpeg_dct_coefficients_identical_after_jpegtran_normalization": true,
+      "archive_files_identical_to_git_head": true
+    }
+  }
 }
