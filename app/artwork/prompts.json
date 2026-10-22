@@ -1,0 +1,169 @@
+{
+  "description": "Запросы и итоговые файлы оформления SaveSync для Steam и Playnite.",
+  "generator": "Встроенный инструмент image_gen; без CLI и API-ключа.",
+  "reference_convention": "request:<id> обозначает исходный результат предыдущего запроса до масштабирования. Пути файлов указаны от корня репозитория.",
+  "export": "Пропорциональное масштабирование; при необходимости центральная обрезка лишнего края до точного размера. Альфа-канал PNG сохраняется; версия JPEG генерируется с непрозрачным фоном отдельно.",
+  "sources": [
+    "https://partner.steamgames.com/doc/store/assets",
+    "https://partner.steamgames.com/doc/store/assets/libraryassets",
+    "https://github.com/JosefNemec/Playnite/issues/3250"
+  ],
+  "outputs": [
+    {
+      "file": "docs/pictures/Баннер_Steam_3840x1240.png",
+      "width": 3840,
+      "height": 1240,
+      "format": "PNG",
+      "alpha": false,
+      "request": "steam-hero-correction"
+    },
+    {
+      "file": "docs/pictures/Баннер_Steam_1920x620.png",
+      "width": 1920,
+      "height": 620,
+      "format": "PNG",
+      "alpha": false,
+      "request": "steam-hero-correction"
+    },
+    {
+      "file": "docs/pictures/Логотип_Steam_1280x512.png",
+      "width": 1280,
+      "height": 512,
+      "format": "PNG",
+      "alpha": true,
+      "request": "logo"
+    },
+    {
+      "file": "docs/pictures/Обложка_Steam_Playnite_600x900.png",
+      "width": 600,
+      "height": 900,
+      "format": "PNG",
+      "alpha": false,
+      "request": "cover-with-save-files"
+    },
+    {
+      "file": "docs/pictures/Широкая_обложка_Steam_920x430.png",
+      "width": 920,
+      "height": 430,
+      "format": "PNG",
+      "alpha": false,
+      "request": "header"
+    },
+    {
+      "file": "docs/pictures/Иконка_Steam_256x256.png",
+      "width": 256,
+      "height": 256,
+      "format": "PNG",
+      "alpha": true,
+      "request": "icon"
+    },
+    {
+      "file": "docs/pictures/Иконка_Steam_184x184.jpg",
+      "width": 184,
+      "height": 184,
+      "format": "JPEG",
+      "alpha": false,
+      "request": "app-icon"
+    },
+    {
+      "file": "docs/pictures/Иконка_Playnite_128x128.png",
+      "width": 128,
+      "height": 128,
+      "format": "PNG",
+      "alpha": true,
+      "request": "icon"
+    },
+    {
+      "file": "docs/pictures/Фон_Playnite_2560x1440.png",
+      "width": 2560,
+      "height": 1440,
+      "format": "PNG",
+      "alpha": false,
+      "request": "wallpaper"
+    }
+  ],
+  "requests": [
+    {
+      "id": "icon",
+      "prompt": "Use case: logo-brand.\nAsset type: SaveSync application icon for Steam and Playnite, new artwork, square 1024 x 1024 pixels.\nREFERENCE IMAGE ROLE: The attached old logo and cover are STYLE AND IDENTITY REFERENCES ONLY, not an edit target. Re-create a polished new icon in the same established visual identity.\nSubject: a single clear cyan/electric-blue cloud outline enclosing a white-and-icy-blue floppy disk, with two curved synchronization arrows forming the lower arc of the cloud. Keep the familiar disk/cloud/sync motif from the reference.\nComposition: emblem centered, large, taking about 82% of the square width and 80% of height. Simple bold forms, thick readable strokes, balanced silhouette, symmetrical visual weight. Subtle bevel highlights and very restrained cyan edge glow, crisp professional gaming utility identity. No pedestal, no room, no floor, no framed rounded-square tile.\nPalette: white, cyan, rich electric blue. No purple, green, red, orange.\nBackground: genuinely transparent PNG alpha across the entire empty area, including inside the cloud around the floppy disk. No gray backdrop and no checkerboard painted into the picture. No cast shadow or environmental haze.\nText: none. No letters, no words, no watermarks. Keep the icon readable after downsampling to 128 x 128. Output one single icon only.",
+      "transparent_background": true,
+      "references": [
+        "docs/Pictures_backup/Логотип.png",
+        "docs/Pictures_backup/Обложка.png"
+      ]
+    },
+    {
+      "id": "steam-hero",
+      "prompt": "Use case: ads-marketing.\nAsset type: Steam Library Hero artwork for SaveSync. Create ONE ultra-wide panoramic image, exact requested canvas 3840 x 1240 pixels, aspect ratio 96:31 (3.096774:1).\nREFERENCE ROLE: attached images are visual style references ONLY. Create NEW artwork, do not copy any wording or composite the old picture.\nVisual identity: near-black midnight navy, luminous cyan and electric blue accents, photoreal polished gaming hardware, atmospheric blue rim lighting, subtle glossy dark floor reflections, sparse digital particles and data ribbons. Same tasteful look as the original SaveSync artwork.\nSubject: game-save synchronization between a desktop gaming PC and a black handheld gaming computer resembling Steam Deck. A luminous blue cloud outline containing a white floppy disk and curved sync arrows is the central narrative motif, connected to the devices by elegant curved blue light trails.\nCRITICAL COMPOSITION FOR STEAM CROPPING: put the ENTIRE central cloud/floppy/sync emblem exactly at the center of the whole image. Keep that emblem compact, fully inside the central 750 x 340 pixels (from x1545 to2295, y450 to790), because a centered 860 x 380 area must retain the central subject at all window sizes. The PC and handheld are secondary supporting scenery, at either side of the central emblem, connected by blue light streams. Keep hardware below the horizontal midpoint and fully within the frame. Rich dark atmospheric scenery should extend seamlessly to all edges.\nLeave the bottom-left area of the panoramic scene very dark and visually quiet so a separate transparent SaveSync title logo can overlay there. No white hotspots in this lower-left overlay area.\nABSOLUTELY NO TEXT anywhere: no SaveSync word, no slogans, no letters on device buttons or displays, no brand labels, no icons with letter glyphs, no watermark. The handheld screen may display only the cloud/floppy/sync symbol, with no text.\nOne continuous panoramic composition. No border, no layout grid, no multiple versions.",
+      "transparent_background": false,
+      "references": [
+        "docs/Pictures_backup/Баннер3.png",
+        "docs/Pictures_backup/Широкая обложка 2.png"
+      ],
+      "note": "Промежуточная композиция; итоговый баннер получен запросом steam-hero-correction."
+    },
+    {
+      "id": "logo",
+      "prompt": "Use case: logo-brand.\nAsset type: Steam Library Logo for SaveSync, new single horizontal transparent logo.\nCanvas: exactly 1280 x 400 pixels, aspect ratio 16:5. This is a wide wordmark with an icon beside it, not a poster.\nREFERENCE ROLES: first image is the NEW finalized SaveSync icon whose visual identity should be matched, second image is the OLD wordmark for typography/color reference only. Produce a new clean logo.\nComposition: cloud/floppy/sync emblem on the left at about 280 x 280 pixels, exact title \"SaveSync\" on the right. White \"Save\", saturated electric-blue \"Sync\", one word with correct capitalization, no space. Bold contemporary sans-serif, similar to reference, exceptionally clear balanced letterforms. The cloud, disk, synchronization-arrow identity should faithfully match the attached new icon, but simplify any excessive bevel to match the clean wordmark. A restrained cyan highlight around emblem, no big bloom around lettering.\nKeep the entire horizontal logo centered, occupying about 92% width, with even modest transparent edge margins and no excessive empty space above or below.\nBACKGROUND MUST BE REAL TRANSPARENT ALPHA. Only title and logomark are visible; all remaining pixels are transparent. No gray backdrop, no checkerboard texture, no floor, no ambient room, no framing, no board.\nOnly allowed text: \"SaveSync\". Absolutely no slogan, no tagline, no secondary letters, no watermark. This transparent asset will be overlaid on a dark navy Steam library hero.",
+      "transparent_background": true,
+      "references": [
+        "request:icon",
+        "docs/Pictures_backup/Логотип.png"
+      ],
+      "note": "Итоговый холст 1280×512 сохраняет пропорции результата и соответствует требованию Steam о ширине 1280 пикселей."
+    },
+    {
+      "id": "cover",
+      "prompt": "Use case: ads-marketing.\nAsset type: SaveSync portrait library cover, one finished cover for Steam Library and Playnite.\nCanvas: exactly 600 x 900 pixels, portrait 2:3 aspect ratio. Compose for that shape.\nREFERENCE ROLES: old portrait is a STYLE/SCENE REFERENCE, new transparent logo is the required BRAND IDENTITY REFERENCE. Create a NEW polished cover, never simply stretch or reuse the old picture.\nStyle: deep midnight navy and almost black, electric blue/cyan luminous accents, premium semi-realistic 3D gaming hardware, clean sharp outlines and controlled bloom, dark glossy floor, subtle sparse digital light particles. Match the old blue gaming aesthetic.\nLayout: upper quarter contains the SaveSync logomark and very large exact title \"SaveSync\", white \"Save\" and blue \"Sync\", bold clear sans-serif, visually coherent with the new transparent logo. Keep 8% margins from all canvas edges. Title must read instantly at thumbnail size.\nBelow the title a luminous cloud/floppy-disk/synchronization symbol hovers at center, with elegant electric-blue save-data light streams connecting a dark desktop PC tower in the back-left to a black handheld gaming computer in the foreground. A subdued monitor can sit in the back-right like the old cover. Handheld resembles a Steam Deck, anatomically coherent physical controls, screen shows only the cloud/floppy/sync emblem, no text on screen. All main devices fully inside frame with breathing room.\nSteam capsule requirements: THE ONLY TEXT IN THE ENTIRE IMAGE IS THE PRODUCT TITLE \"SaveSync\", shown once at the top. Remove every slogan, caption, benefit list, label, platform brand, footer badge, watermark and frame. No feature icons in rows. No additional words in any language. No decorative text.\nHigh quality cohesive product key art with enough dark negative space around the title. One single finished cover, no mockup border, no grid.",
+      "transparent_background": false,
+      "references": [
+        "docs/Pictures_backup/Обложка.png",
+        "request:logo"
+      ]
+    },
+    {
+      "id": "header",
+      "prompt": "Use case: ads-marketing.\nAsset type: SaveSync Steam Library Header Capsule, a NEW wide cover. Exact target canvas 920 x 430 pixels, landscape aspect ratio 92:43 (2.139535:1).\nREFERENCE ROLES: old wide cover is a STYLE/SCENE reference, new transparent SaveSync logo is a BRAND reference, and new portrait cover defines this new series. These references are not edit targets.\nVisual identity: match deep navy/near-black background, luminous cyan and electric blue light, white/electric-blue branding, glossy dark floor and richly detailed black gaming hardware from references. More concise composition than the old artwork.\nLayout: left 48% is a quiet dark area holding one very clear large horizontal cloud/floppy/sync emblem plus exact product title \"SaveSync\" (white Save, blue Sync) arranged for maximum readability. Use the new logo style, fit fully with 7% edge margins. Right half holds a black handheld gaming PC prominently in front of a dark desktop PC tower. A small luminous cloud with floppy disk and synchronization arrows sits above the devices and connects them through blue data-light streams. Balance scene and branding with no overlap over title.\nHardware should be convincingly rendered and remain fully within frame; the handheld screen displays only a small cloud/floppy/sync emblem on dark blue. No word on screen.\nSteam capsule rule: only text permitted anywhere is the title \"SaveSync\", shown once in the left branding area. No tagline, no slogan, no benefit list, no footer labels, no third-party branding, no watermark. No words or promotional badges. No feature-icon rows.\nOne finished clean wide cover, no frame or mockup, no multi-panel composition.",
+      "transparent_background": false,
+      "references": [
+        "docs/Pictures_backup/Широкая обложка.png",
+        "request:logo",
+        "request:cover"
+      ]
+    },
+    {
+      "id": "wallpaper",
+      "prompt": "Use case: ads-marketing.\nAsset type: SaveSync Playnite wallpaper/background, ONE new 16:9 image. Exact requested canvas 2560 x 1440 pixels.\nREFERENCE ROLES: attached old banner is a STYLE reference; new Steam wide cover defines this series' visual style. Create new artwork, not a resized copy.\nStyle: luxurious dark near-black/midnight navy environment with electric blue and cyan rim lighting, physically believable black gaming devices, fine blue digital particles, elegant cyan save-data trails, restrained glossy floor reflections. Same visual identity as references.\nComposition for use behind a library interface: keep the whole LEFT 40% extremely dark, with only faint blue atmosphere, no important subjects there. On the RIGHT half, a desktop gaming PC tower stands behind a black Steam Deck-like handheld gaming computer. Above these devices floats a luminous blue cloud with a white-and-icy-blue floppy disk and curved synchronization arrows, connected to both by flowing blue light trails. Devices are fully visible within the frame, handheld has believable coherent controls, no malformed sticks, no repeated hardware parts. The handheld screen shows just the same cloud/floppy/sync emblem.\nThe cloud emblem and hardware are the only focal subjects. Their light should fall off smoothly into the quiet left side for Playnite interface readability. Do not add isolated standalone logo or wordmark on the left.\nNO TEXT of any kind anywhere: no SaveSync word, no slogans, no captions, no labels, no watermarks or brand names. Remove button lettering where possible. No footer icons, no badges, no frames, no borders, no mockup. One cinematic widescreen scene.",
+      "transparent_background": false,
+      "references": [
+        "docs/Pictures_backup/Баннер.png",
+        "request:header"
+      ]
+    },
+    {
+      "id": "steam-hero-correction",
+      "prompt": "Use case: precise-object-edit.\nEdit target: attached newly generated SaveSync Steam Library Hero panorama.\nKeep this same ultra-wide 96:31 scene, midnight-navy/electric-blue palette, photoreal desktop PC on the left, handheld on the right, blue data trails and dark reflective floor.\nMake ONE precise composition correction: the floating cloud/floppy/sync emblem is currently above and slightly right of the canvas center. Move the whole floating central emblem DOWN and slightly LEFT so its center is exactly at 50% canvas width, 50% canvas height. Make it a little smaller: emblem width should be ONLY 17% of the entire canvas width, emblem height should be ONLY 24% of the canvas height. This means a compact complete emblem inside the CENTER 19% width by 28% height. On the final 3840 x 1240 output, its entire solid outline must lie within x1560..2280, y450..790. Draw the visible outline at x1620..2220, y475..765. The floating cloud should NOT be in the upper half of the scene: it must sit precisely on the CENTER point. Adjust the cyan connecting data trails naturally to connect to the lowered emblem.\nKeep all the remaining devices in their existing positions and proportions. Maintain a very dark quiet lower-left overlay area.\nNo text, no title, no watermark, no slogans, remove any recognizable button lettering if feasible. Exact requested final canvas 3840 x 1240 pixels, 96:31 panorama. One single image.",
+      "transparent_background": false,
+      "references": [
+        "request:steam-hero"
+      ]
+    },
+    {
+      "id": "app-icon",
+      "prompt": "Use case: precise-object-edit.\nEdit target: attached NEW SaveSync cloud/floppy/sync icon.\nProduce the Steam Community App Icon version of this same emblem on an opaque background. Preserve the exact cloud outline, floppy disk, curved synchronization arrow, cyan/electric-blue bevels and white highlights, same centered large composition. Do not redesign the emblem.\nReplace ALL transparent pixels with a uniform solid near-black midnight-navy background, hexadecimal #020817. This includes the outside background and the transparent spaces INSIDE the cloud around the disk. No white matte anywhere. No environment, no pedestal, no square frame, no shadows, no lettering, no text, no watermarks. The background must be fully opaque and dark navy everywhere that was empty.\nOne single square icon, requested 1024 x 1024 pixels, intended for final export to a 184 x 184 JPEG. Keep large simple readable forms.",
+      "transparent_background": false,
+      "references": [
+        "request:icon"
+      ]
+    },
+    {
+      "id": "cover-with-save-files",
+      "prompt": "Use case: precise-object-edit.\nAsset type: revised SaveSync Steam/Playnite portrait cover, exact final target 600 x 900 pixels, portrait 2:3.\nEDIT TARGET: attached current cover. Preserve its visual identity and all the elements the user liked: top SaveSync wordmark and cloud/floppy/sync emblem, midnight navy palette, luminous cyan/electric-blue lighting, detailed black desktop gaming PC tower on the left, black Steam Deck-like handheld gaming computer across the foreground, cloud with floppy/sync icon in the center, glossy blue floor. Keep the product title readable and completely inside the image, keep the handheld fully in frame. Maintain premium coherent gaming key art, with controlled bloom and clear shapes.\nREQUIRED CHANGE: completely REMOVE the separate desktop monitor on the RIGHT, including its screen, stand and base. Do not replace it with another display, laptop, tablet, phone, console, server rack or hardware device.\nNEW IDEA FOR THE RIGHT AREA: show the game saves themselves as a tasteful compact cluster of two or three floating cyan holographic file and folder symbols at different depths. A simple folder silhouette and small document silhouettes without writing, riding along graceful blue data-light trails. Arrange curved bidirectional synchronization light paths between the central cloud, the desktop PC on the left, and the foreground handheld, so these floating save-file symbols clearly belong to this transfer. Make them small secondary accents with breathing room, not large signs or a tall rectangular panel. Convey actual save-data exchange, not a landscape or a screen. Allow the now-empty right side to be dark and spacious. Match the existing realistic light/reflection style.\nKeep the title \"SaveSync\" exactly once at the top, white Save and electric blue Sync. No other words, slogans, captions, watermarks, UI, charts, promotional badges or footer icons. The handheld screen retains its existing cloud/floppy/sync emblem with no wording.\nThe only hardware should be the existing desktop PC TOWER and HANDHELD gaming PC. Absolutely no separate monitor or landscape screen anywhere. One finished cover, no border, no multiple variations.",
+      "transparent_background": false,
+      "references": [
+        "request:cover"
+      ],
+      "note": "Итоговая вертикальная обложка: монитор удалён, вместо него показаны файлы и папка на линиях обмена между облаком, настольным ПК и портативным устройством."
+    }
+  ]
+}
