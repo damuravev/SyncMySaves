@@ -28,6 +28,7 @@ class LocalTransport(Transport):
 
     def scan(self, subdir: str = "", progress_callback: ScanCallback | None = None) -> dict[str, FileInfo]:
         self.last_scan_directories = set()
+        self.last_scan_opaque_paths = set()
         self._check_root()
         base = self._path(subdir)
         progress = ScanProgress(progress_callback)
@@ -45,6 +46,14 @@ class LocalTransport(Transport):
             with os.scandir(directory) as entries:
                 for entry in entries:
                     rel = f"{prefix}/{entry.name}" if prefix else entry.name
+                    if entry.is_symlink():
+                        self.last_scan_opaque_paths.add(rel)
+                    if os.name == "nt":
+                        link_info = entry.stat(follow_symlinks=False)
+                        if getattr(link_info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                            self.last_scan_opaque_paths.add(rel)
+                            if stat.S_ISDIR(link_info.st_mode):
+                                continue  # Junctions must not expose another tree to merging.
                     if entry.is_dir(follow_symlinks=False):
                         children.append((Path(entry.path), rel))
                         progress.directory_found()
@@ -52,6 +61,8 @@ class LocalTransport(Transport):
                         info = entry.stat()
                         result[rel] = FileInfo(rel, info.st_size, info.st_mtime)
                         progress.file_found()
+                    else:
+                        self.last_scan_opaque_paths.add(rel)
             progress.directory_done()
             directories.add(prefix)
             pending.extend(reversed(children))

@@ -11,6 +11,7 @@ from .progress import ScanCallback, ScanProgress
 class Transport(ABC):
     # Populated by a complete scan, including directories with no files.
     last_scan_directories: set[str] | frozenset[str] = frozenset()
+    last_scan_opaque_paths: set[str] | frozenset[str] = frozenset()
 
     @abstractmethod
     def scan(self, subdir: str = "") -> dict[str, FileInfo]: ...

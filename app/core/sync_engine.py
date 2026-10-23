@@ -8,6 +8,7 @@ from typing import Callable, Any
 from .backup import BackupManager, select_backup_files
 from .comparator import build_plan
 from .comparison_cache import ComparisonCache
+from .directory_merge import plan_directory_merge
 from .file_filter import FileSelector
 from .models import ActionType, SyncAction
 from .normalized_transport import NormalizedTransport, normalize_path
@@ -175,6 +176,14 @@ class SyncEngine:
                     self.logger.warning("[%s] Не удалось сохранить кэш сравнений; следующий запуск повторит чтение", game_name)
 
         work = [action for action in plan if action.action != ActionType.NONE]
+        try:
+            merges = [merge for transport in (left, right)
+                      if (merge := plan_directory_merge(transport, self.logger)) is not None]
+        except Exception:
+            stats.failed += 1
+            stats.final_paths = None
+            self.logger.exception("[%s] Не удалось проверить Unicode-дубли; синхронизация игры отменена", game_name)
+            return stats
         if self.backup_before_overwrite and not self.dry_run:
             left_changes = {a.relative_path for a in work if a.action == ActionType.COPY_RIGHT_TO_LEFT}
             right_changes = {a.relative_path for a in work if a.action == ActionType.COPY_LEFT_TO_RIGHT}
@@ -208,6 +217,34 @@ class SyncEngine:
                     stats.failed += 1
                     self.logger.exception("[%s] Не удалось создать полный бэкап; синхронизация игры отменена", game_name)
                     return stats
+
+        if merges:
+            self.progress_callback({"phase": "backup", "game": game_name,
+                                    "direction": f"{left_name} ↔ {right_name}",
+                                    "message": ("Пробный запуск: объединение Unicode-дублей папок" if self.dry_run else
+                                                "Резервирование и объединение Unicode-дублей папок…")})
+            if not self.dry_run:
+                try:
+                    backup = self.backup_manager.backup_duplicates(
+                        game_id, [merge.snapshot(merge.normalized.side) for merge in merges])
+                    self.logger.info("[%s] Резервная копия Unicode-дублей: %s", game_name, backup)
+                    for merge in merges:
+                        merge.validate()
+                    for merge in merges:
+                        merge.apply(self.temp_suffix)
+                        transport = merge.normalized
+                        self._scan(transport, game_name, transport.side, 1 if transport is left else 2, "final")
+                        self.logger.info("[%s] Объединены Unicode-дубли папок в %s: %s", game_name,
+                                         transport.side, ", ".join(sorted(merge.roots)))
+                except Exception:
+                    stats.failed += 1
+                    stats.final_paths = None
+                    self.logger.exception("[%s] Не удалось объединить Unicode-дубли; синхронизация игры остановлена", game_name)
+                    return stats
+            else:
+                for merge in merges:
+                    self.logger.info("[%s] Пробный запуск: были бы объединены Unicode-дубли папок в %s: %s",
+                                     game_name, merge.normalized.side, ", ".join(sorted(merge.roots)))
 
         for path, left_has in deletions:
             existing = left if left_has else right
@@ -323,6 +360,7 @@ class SyncEngine:
               source_name: str, destination_name: str) -> None:
         path = action.relative_path
         temp_path = path + self.temp_suffix
+        destination.prepare_destination(path, source)
         destination.make_parent_dirs(path)
         destination.remove(temp_path)
 

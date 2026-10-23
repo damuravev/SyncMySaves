@@ -83,6 +83,7 @@ class SftpTransport(Transport):
         base = self._path(subdir)
         result: dict[str, FileInfo] = {}
         self.last_scan_directories = set()
+        self.last_scan_opaque_paths = set()
         progress = ScanProgress(progress_callback)
         directories: set[str] = set()
         clients = [self.sftp]
@@ -116,6 +117,8 @@ class SftpTransport(Transport):
                         raise TransportError(f"Повторный путь в SFTP-обходе: {rel!r}")
                     result[rel] = FileInfo(rel, int(entry.st_size), float(entry.st_mtime))
                     progress.file_found()
+                else:
+                    self.last_scan_opaque_paths.add(rel)
                 # Symlinks are never followed, including directory links.
             directories.add(remote_dir)
             self.last_scan_directories.add(prefix)

@@ -1,15 +1,28 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import posixpath
 import shutil
 import tempfile
 import time
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 from .models import FileInfo
 from .transport import Transport
 from .retention import DEFAULT_RETENTION_DAYS
+
+
+@dataclass
+class DuplicateSnapshot:
+    side: str
+    transport: Transport
+    files: dict[str, FileInfo]
+    hashes: dict[str, str]
+    directories: set[str]
 
 
 def select_backup_files(files: dict[str, FileInfo], changed_paths: set[str]) -> dict[str, FileInfo]:
@@ -64,3 +77,34 @@ class BackupManager:
             target = self.root / stamp
             staging.rename(target)
         return target / game_id
+
+    def backup_duplicates(self, game_id: str, snapshots: list[DuplicateSnapshot]) -> Path:
+        """Store exact Unicode paths in a manifest, with collision-free numbered blobs."""
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        self.root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".pending-", dir=self.root) as temporary:
+            staging = Path(temporary) / stamp
+            folder = staging / game_id / "unicode_duplicates"
+            folder.mkdir(parents=True)
+            manifest = {"version": 1, "sides": []}
+            for index, snapshot in enumerate(snapshots, 1):
+                record = {"side": snapshot.side, "directories": sorted(snapshot.directories), "files": []}
+                for number, (path, info) in enumerate(sorted(snapshot.files.items()), 1):
+                    stored = f"files/{index:04d}/{number:06d}/{posixpath.basename(path)}"
+                    target = folder / stored
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    digest = hashlib.sha256()
+                    with snapshot.transport.open_read(path) as src, target.open("wb") as dst:
+                        while chunk := src.read(1024 * 1024):
+                            dst.write(chunk)
+                            digest.update(chunk)
+                    if target.stat().st_size != info.size or digest.hexdigest() != snapshot.hashes[path]:
+                        raise IOError(f"Файл изменился при резервировании Unicode-дублей: {path}")
+                    os.utime(target, (info.mtime, info.mtime))
+                    record["files"].append({"path": path, "stored": stored, "size": info.size,
+                                            "mtime": info.mtime, "sha256": digest.hexdigest()})
+                manifest["sides"].append(record)
+            (folder / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            target = self.root / stamp
+            staging.rename(target)
+        return target / game_id / "unicode_duplicates"

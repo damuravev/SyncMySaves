@@ -44,6 +44,8 @@ class NormalizedTransport(Transport):
         self.aliases: dict[str, list[str]] = {}
         self.directories: dict[str, str] = {}
         self.checked: dict[str, tuple] = {}
+        self.raw_files: dict[str, FileInfo] = {}
+        self.raw_directories: set[str] = set()
 
     def scan(self, subdir: str = "", progress_callback: ScanCallback | None = None) -> dict[str, FileInfo]:
         if subdir:
@@ -59,6 +61,10 @@ class NormalizedTransport(Transport):
                      else self.transport.scan())
         groups: dict[str, list[str]] = {}
         directories: dict[str, set[str]] = {}
+        self.raw_files = raw_files
+        self.raw_directories = set(self.transport.last_scan_directories) - {""}
+        for raw in self.raw_directories:
+            directories.setdefault(normalize_path(raw), set()).add(raw)
         for raw in raw_files:
             groups.setdefault(normalize_path(raw), []).append(raw)
             parent = posixpath.dirname(raw)
@@ -120,6 +126,21 @@ class NormalizedTransport(Transport):
             parent = posixpath.dirname(parent)
         return [path]
 
+    def prepare_destination(self, path: str, source: "NormalizedTransport") -> None:
+        """Keep source spelling for new names and reuse even empty destination folders."""
+        path = normalize_path(path)
+        if path in self.aliases:
+            return
+        source_raw = source._paths(path)[0]
+        parts = source_raw.split("/")
+        target = source_raw
+        for depth in range(len(parts) - 1, 0, -1):
+            parent = normalize_path("/".join(parts[:depth]))
+            if parent in self.directories:
+                target = self.directories[parent] + "/" + "/".join(parts[depth:])
+                break
+        self.aliases[path] = [target]
+
     def exists(self, relative_path: str) -> bool:
         return any(self.transport.exists(path) for path in self._paths(relative_path))
 
@@ -140,6 +161,10 @@ class NormalizedTransport(Transport):
     def make_parent_dirs(self, relative_path: str) -> None:
         for path in self._paths(relative_path):
             self.transport.make_parent_dirs(path)
+            parent = posixpath.dirname(path)
+            while parent:
+                self.directories.setdefault(normalize_path(parent), parent)
+                parent = posixpath.dirname(parent)
 
     def replace(self, source_relative: str, target_relative: str) -> None:
         sources = self._paths(source_relative)
