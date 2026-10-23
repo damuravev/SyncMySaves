@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import errno
-import ctypes
 import os
 import subprocess
 import sys
@@ -10,10 +9,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-from ctypes import wintypes
 
 from core.errors import SyncMySavesError
-from core.layout import prepare_layout
 from core.lock import LOCK_HEADER, SingleInstanceLock, _process_exists
 
 
@@ -117,24 +114,18 @@ class SingleInstanceLockTests(unittest.TestCase):
         with SingleInstanceLock(self.path):
             pass
 
-    def test_layout_recovers_stale_root_marker_and_preserves_active_owner(self):
-        self.path = self.root / ".savesync.lock"
-        config = self.root / "config.yaml"
-        config.write_text("games: {}\n")
-        self.path.write_text(str(os.getpid()))
-        with self.assertRaises(SyncMySavesError):
-            prepare_layout(self.root)
-        self.assertTrue(config.exists())
-        with patch("core.lock._process_exists", return_value=False):
-            migrated = prepare_layout(self.root)
-        self.assertTrue(migrated.exists())
-        self.assertTrue(self.path.exists())
+    def test_old_lock_is_ignored_and_preserved(self):
+        old = self.root / ".savesync.lock"
+        old.write_text(str(os.getpid()))
+        with SingleInstanceLock(self.path):
+            self.assertEqual(old.read_text(), str(os.getpid()))
+        self.assertTrue(old.exists())
 
     def test_windows_uses_nonblocking_byte_lock_and_closes_failed_handle(self):
         fake_msvcrt = SimpleNamespace(LK_NBLCK=2, locking=Mock())
         with patch("core.lock.os.name", "nt"), patch.dict(sys.modules, {"msvcrt": fake_msvcrt}):
             with SingleInstanceLock(self.path) as lock:
-                self.assertEqual(fake_msvcrt.locking.call_count, 2)
+                self.assertEqual(fake_msvcrt.locking.call_count, 1)
                 fake_msvcrt.locking.assert_any_call(lock.fd, 2, 1)
         self.assertIsNone(lock.fd)
         fake_msvcrt.locking.side_effect = OSError(errno.EACCES, "locked")

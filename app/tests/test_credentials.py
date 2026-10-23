@@ -70,7 +70,7 @@ class CredentialTests(unittest.TestCase):
         candidates = [self.common, self.device, history / "device_20261001_100000_000000.yaml",
                       history / "config.yaml_20261001_100000_000000.bak",
                       self.common.with_name("config.yaml.bak"),
-                      self.device.with_name("device.yaml.syncmysaves.bak")]
+                      self.device.with_name("device.yaml.bak")]
         for path in candidates:
             path.write_text(legacy, encoding="utf-8")
             os.utime(path, ns=(1000000000000, 2000000000000))
@@ -182,18 +182,17 @@ class CredentialTests(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "Linux local encryption key")
     def test_plaintext_backup_cannot_create_replacement_for_missing_profile_key(self):
-        from core.config_history import archive_legacy_config_backups
         from core.yaml_edit import editor
         protected = protect_secrets(self.data, self.root)
         with self.device.open("w", encoding="utf-8") as stream:
             editor().dump(protected, stream)
         key = key_path(self.root)
         key.unlink()
-        backup = self.common.with_name("config.yaml.savesync.bak")
+        backup = self.common.with_name("config.yaml.bak")
         backup.write_text("sftp: {auth: {password: old-password}}\n")
         before = self.device.read_bytes(), backup.read_bytes()
         with self.assertRaisesRegex(ConfigError, "прежний ключ"):
-            archive_legacy_config_backups(self.common)
+            migrate_credentials(self.common, self.device)
         self.assertFalse(key.exists())
         self.assertEqual((self.device.read_bytes(), backup.read_bytes()), before)
 

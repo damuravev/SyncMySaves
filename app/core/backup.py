@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import posixpath
+import re
 import shutil
 import tempfile
 import time
@@ -13,7 +14,7 @@ from pathlib import Path, PurePosixPath
 
 from .models import FileInfo
 from .transport import Transport
-from .retention import DEFAULT_RETENTION_DAYS
+from .retention import DEFAULT_RETENTION_DAYS, is_link
 
 
 @dataclass
@@ -48,15 +49,51 @@ class BackupManager:
         self.retention_days = max(0, retention_days)
 
     def cleanup(self) -> None:
-        if not self.root.exists():
+        if not self.root.exists() or is_link(self.root):
             return
         cutoff = time.time() - self.retention_days * 86400
         for path in self.root.iterdir():
             try:
-                if path.is_dir() and path.stat().st_mtime < cutoff:
-                    shutil.rmtree(path, ignore_errors=True)
-            except OSError:
+                if not re.fullmatch(r"\d{8}_\d{6}_\d{6}", path.name):
+                    continue
+                created = datetime.strptime(path.name, "%Y%m%d_%H%M%S_%f").timestamp()
+                if created < cutoff and self._is_snapshot(path):
+                    shutil.rmtree(path)
+            except (OSError, ValueError):
                 pass
+
+    @staticmethod
+    def _is_snapshot(path: Path) -> bool:
+        # The established format has no marker file. Require both its timestamp
+        # and game/side layout; an arbitrary old folder is never a snapshot.
+        if is_link(path) or not path.is_dir():
+            return False
+        games = list(path.iterdir())
+        if not games:
+            return False
+        sides = {name + suffix for name in ("windows", "linux", "steamos", "local", "storage")
+                 for suffix in ("", "_left", "_right")}
+        sides.add("unicode_duplicates")
+        for game in games:
+            if is_link(game) or not game.is_dir():
+                return False
+            locations = list(game.iterdir())
+            if not locations or any(is_link(side) or not side.is_dir() or side.name not in sides
+                                    for side in locations):
+                return False
+            for side in locations:
+                if side.name == "unicode_duplicates":
+                    manifest = side / "manifest.json"
+                    if is_link(manifest) or not manifest.is_file():
+                        return False
+                    data = json.loads(manifest.read_text(encoding="utf-8"))
+                    if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("sides"), list):
+                        return False
+                # Never traverse links or junctions, even deep inside a snapshot.
+                for directory, folders, files in os.walk(side, followlinks=False):
+                    if any(is_link(Path(directory) / name) for name in folders + files):
+                        return False
+        return True
 
     def backup_game(self, game_id: str,
                     sides: dict[str, tuple[Transport, dict[str, FileInfo]]]) -> Path:

@@ -34,9 +34,6 @@ def confirm_server(host: str, fingerprint: str) -> bool:
 
 def ensure_connection_setup(config_path: Path, device_argument: str | None = None, *, allow_prompt=True):
     device_path = local_device_path(config_path, device_argument)
-    from .brand_migration import require_current_brand, require_completed_local_migration
-    require_current_brand(read_yaml(config_path), read_yaml(device_path))
-    require_completed_local_migration(config_path)
     migrate_credentials(config_path, device_path)
     device = read_yaml(device_path)
     if device.get("setup", {}).get("configured", True):

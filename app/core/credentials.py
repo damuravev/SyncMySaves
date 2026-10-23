@@ -211,8 +211,7 @@ def migrate_credentials(config_path: Path, device_path: Path) -> None:
     candidates = {}
     for path in (config_path, device_path):
         candidates[path] = path.parent
-        for suffix in (".bak", ".savesync.bak", ".syncmysaves.bak"):
-            candidates[path.with_name(path.name + suffix)] = path.parent
+        candidates[path.with_name(path.name + ".bak")] = path.parent
         history = path.parent / "history"
         if history.is_dir() and not history.is_symlink():
             candidates.update((snapshot, path.parent) for snapshot in history.iterdir())

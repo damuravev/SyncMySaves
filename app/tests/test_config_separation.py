@@ -170,8 +170,7 @@ class ConfigSeparationTests(unittest.TestCase):
         os.utime(remote, (2000, 2000))
         from unittest.mock import patch
         from core.errors import SyncMySavesError
-        with patch("core.config_sync.create_shared_transport", return_value=LocalTransport(self.shared)), \
-                patch("core.brand_migration.create_shared_transport", return_value=LocalTransport(self.shared)):
+        with patch("core.config_sync.create_shared_transport", return_value=LocalTransport(self.shared)):
             with self.assertRaisesRegex(SyncMySavesError, "Повторите запуск"):
                 exchange_catalogue(load_config(self.common), Mock(), Mock())
         self.assertEqual(load_config(self.common).section("sftp")["host"], "new.example")

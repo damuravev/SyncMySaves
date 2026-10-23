@@ -15,7 +15,6 @@ from core.yaml_edit import read_yaml, save_config
 PLATFORMS = ("windows", "linux", "steamos")
 WINDOWS_LAUNCHERS = ("run.bat", "manage_games.bat", "run_ui.vbs")
 POSIX_LAUNCHERS = ("run.sh", "manage_games.sh", "run_ui.sh")
-LEGACY_LAUNCHERS = ("add_game.bat", "add_game.sh")
 
 
 def create_device_config(config, template, device, platform: str) -> None:
@@ -96,7 +95,7 @@ def install_launchers(root, platform: str) -> None:
             shutil.copy2(source_dir / source, destination)
         if platform != "windows":
             destination.chmod(destination.stat().st_mode | 0o111)
-    for name in (*WINDOWS_LAUNCHERS, *POSIX_LAUNCHERS, *LEGACY_LAUNCHERS):
+    for name in (*WINDOWS_LAUNCHERS, *POSIX_LAUNCHERS):
         if name not in targets:
             (root / name).unlink(missing_ok=True)
     foreign_installer = "install.sh" if platform == "windows" else "install.bat"

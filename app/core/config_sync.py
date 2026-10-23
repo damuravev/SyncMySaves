@@ -6,11 +6,10 @@ from pathlib import Path
 from .local_transport import LocalTransport
 from .transport import Transport
 from .verifier import sha256_file
-from .config_history import archive_config, archive_legacy_config_backups, cleanup_config_history
-from .retention import DEFAULT_RETENTION_DAYS
+from .config_history import archive_config, cleanup_config_history
+from .retention import DEFAULT_RETENTION_DAYS, backup_retention_days
 from .config import PLATFORMS, load_config, retain_migrated_policies, sanitize_common_config
 from .errors import SyncMySavesError, TransportError
-from .retention import backup_retention_days
 from .transport_factory import create_shared_transport
 
 
@@ -21,11 +20,6 @@ def exchange_catalogue(config, sftp_client, logger, dry_run=False, progress=None
         if required:
             raise SyncMySavesError("Синхронизация общего каталога отключена в config/config.yaml.")
         return config, "none"
-    from .brand_migration import check_server_barrier, require_current_brand
-    require_current_brand(config.common_raw, config.device_raw)
-    migrated_server = check_server_barrier(config, sftp_client)
-    from .brand_migration import RECEIPT, storage_identity
-    first_contact = migrated_server and not (config.config_dir / RECEIPT).exists()
     if config.device_config_path is None:
         raise SyncMySavesError("Для общего каталога нужен локальный device.yaml. Запустите установщик.")
     common_sftp = config.common_raw.get("sftp", {}) or {}
@@ -42,7 +36,7 @@ def exchange_catalogue(config, sftp_client, logger, dry_run=False, progress=None
         direction = sync_common_config(config.config_path, shared, str(settings.get("filename", "config.yaml")),
                                        float(config.section("sync").get("mtime_tolerance_seconds", 2)),
                                        dry_run, logger, retention_days=backup_retention_days(config.raw),
-                                       prefer_remote=first_contact)
+                                       cleanup_history=False)
     finally:
         if config.storage_mode == "local":
             shared.close()
@@ -55,7 +49,6 @@ def exchange_catalogue(config, sftp_client, logger, dry_run=False, progress=None
         # connection paths. Never import another device's root into this one.
         sanitize_common_config(config.config_path, config.device_config_path)
         config = load_config(config.config_path, config.device_config_path)
-        require_current_brand(config.common_raw, config.device_raw)
         if config.storage_mode != previous_mode:
             raise SyncMySavesError("Изменился способ подключения к хранилищу. Повторите запуск.")
         endpoint = tuple(config.section("sftp").get(key, default)
@@ -65,21 +58,16 @@ def exchange_catalogue(config, sftp_client, logger, dry_run=False, progress=None
                                 "Повторите запуск для подключения с новыми параметрами.")
     elif migrated:
         config = load_config(config.config_path, config.device_config_path)
-    if first_contact and not dry_run:
-        import json
-        from .credentials import write_private
-        write_private(config.config_dir / RECEIPT,
-                      json.dumps({"status": "complete", "storage": storage_identity(config),
-                                  "preserve_legacy_data": False}, ensure_ascii=False))
+    if not dry_run:
+        cleanup_config_history(config.config_path, backup_retention_days(config.raw))
     return config, direction
 
 
 def sync_common_config(config_path: Path, shared: Transport, remote_name: str,
                        tolerance: float, dry_run: bool, logger,
-                       retention_days: int = DEFAULT_RETENTION_DAYS, *, prefer_remote: bool = False) -> str:
+                       retention_days: int = DEFAULT_RETENTION_DAYS, *, cleanup_history: bool = True) -> str:
     """Synchronize the common config with shared storage; return upload/download/none."""
-    if not dry_run:
-        archive_legacy_config_backups(config_path)
+    if not dry_run and cleanup_history:
         cleanup_config_history(config_path, retention_days)
     local = LocalTransport(config_path.parent)
     local_name = config_path.name
@@ -88,9 +76,8 @@ def sync_common_config(config_path: Path, shared: Transport, remote_name: str,
     if local_info is None:
         raise FileNotFoundError(config_path)
 
-    if prefer_remote:
-        if remote_info is None:
-            raise SyncMySavesError("В перенесённом хранилище отсутствует общий конфиг. Публикация остановлена.")
+    if local_info.mtime <= 1 and remote_info is not None:
+        # Installer templates have epoch mtime, even after connection setup.
         source, source_name, destination, destination_name = shared, remote_name, local, local_name
         direction = "download"
     elif remote_info is None or local_info.mtime - remote_info.mtime > tolerance:

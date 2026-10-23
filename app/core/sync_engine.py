@@ -102,7 +102,7 @@ class SyncEngine:
                   selector: FileSelector | None = None,
                   comparison_cache: ComparisonCache | None = None) -> SyncStats:
         selector = selector or FileSelector()
-        # Interrupted SaveSync uploads remain service files after the rename.
+        # Interrupted uploads from existing installations remain service files.
         eligible = lambda p: not p.endswith((self.temp_suffix, ".savesync.tmp")) and selector.allows(p)
         left = NormalizedTransport(left, self.temp_suffix, left_name, comparison_cache, eligible)
         right = NormalizedTransport(right, self.temp_suffix, right_name, comparison_cache, eligible)
@@ -137,7 +137,7 @@ class SyncEngine:
             {p: i for p, i in right_files.items() if p not in deleted_paths},
             self.tolerance,
         )
-        # Timestamps can change during migration. Compare content before any overwrite,
+        # Directory merges can change timestamps. Compare content before any overwrite,
         # independently of the optional verification of newly transferred files.
         try:
             for index, action in enumerate(plan):

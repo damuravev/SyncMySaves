@@ -54,14 +54,10 @@ class SingleInstanceLock:
     def __init__(self, path: Path):
         self.path = path
         self.fd: int | None = None
-        self._legacy = (SingleInstanceLock(path.with_name(".savesync.lock"))
-                        if path.name == ".syncmysaves.lock" else None)
 
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            if self._legacy is not None:
-                self._legacy.__enter__()
             self.fd = os.open(self.path, os.O_CREAT | os.O_RDWR | getattr(os, "O_BINARY", 0), 0o600)
             try:
                 if os.name == "nt":
@@ -92,8 +88,6 @@ class SingleInstanceLock:
         if self.fd is not None:
             os.close(self.fd)
             self.fd = None
-        if self._legacy is not None:
-            self._legacy._close()
 
     def __exit__(self, exc_type, exc, tb):
         self._close()

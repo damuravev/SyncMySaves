@@ -8,7 +8,7 @@ from pathlib import Path
 from core.backup import BackupManager
 from core.cli import ArgumentParser
 from core.config import PLATFORMS, load_config, pin_legacy_device_settings, resolve_from_config
-from core.config_history import archive_legacy_config_backups, cleanup_config_history
+from core.config_history import cleanup_config_history
 from core.config_sync import exchange_catalogue
 from core.console import wait_on_exit
 from core.errors import SyncMySavesError, TransportError
@@ -33,9 +33,6 @@ def parse_args(arguments=None) -> argparse.Namespace:
     parser.add_argument("--dry-run", action="store_true", help="Только показать план без изменений")
     parser.add_argument("--config-sync-only", action="store_true", help="Синхронизировать только общий config.yaml и завершиться")
     parser.add_argument("--test-notification", action="store_true", help="Показать тестовое системное уведомление и завершиться")
-    migration = parser.add_mutually_exclusive_group()
-    migration.add_argument("--migration-check", action="store_true", help="Проверить переход с SaveSync без изменения данных")
-    migration.add_argument("--migrate-from-savesync", action="store_true", help="Принять проверенный серверный конфиг при переходе с SaveSync")
     parser.add_argument("--result-file", help=argparse.SUPPRESS)
     parser.add_argument("--progress-file", help=argparse.SUPPRESS)
     parser.add_argument("--ui-mode", action="store_true", help=argparse.SUPPRESS)
@@ -93,17 +90,6 @@ def error_notification_message(config, message: str, *, ui_mode: bool = False) -
 def main() -> int:
     args = parse_args()
     config_path = ROOT / "config/config.yaml"
-    if args.migration_check or args.migrate_from_savesync:
-        try:
-            if args.dry_run or args.config_sync_only or args.test_notification:
-                raise ValueError("Проверка и переход запускаются отдельно от других режимов.")
-            from core.brand_migration import run_migration
-            run_migration(Path(args.config).expanduser().resolve() if args.config else config_path,
-                          args.device_config, apply=args.migrate_from_savesync)
-            return 0
-        except Exception as exc:
-            print(f"Переход остановлен: {exc}", file=sys.stderr)
-            return 1
     try:
         config_path = Path(args.config).expanduser().resolve() if args.config else prepare_layout()
         from core.connection_setup import ensure_connection_setup
@@ -154,10 +140,6 @@ def main() -> int:
                 raise TransportError(f"Общая папка недоступна: {config.local_sync_root}. Проверьте подключение диска и путь в device.yaml.")
             if config.storage_mode == "sftp":
                 sftp_ssh, sftp_client = connect_sftp(config.section("sftp"), logger)
-            if not config.section("config_sync").get("enabled", False):
-                from core.brand_migration import check_server_barrier
-                check_server_barrier(config, sftp_client)
-
             config, config_direction = exchange_catalogue(
                 config, sftp_client, logger, config.dry_run or args.dry_run,
                 progress=progress, required=args.config_sync_only,
@@ -173,11 +155,8 @@ def main() -> int:
                 retention_days,
             )
             if not (config.dry_run or args.dry_run):
-                archive_legacy_config_backups(config.config_path)
                 cleanup_config_history(config.config_path, retention_days)
-                from core.brand_migration import protect_migration_archives
-                if not protect_migration_archives(config.config_dir):
-                    backup.cleanup()
+                backup.cleanup()
 
             if args.config_sync_only:
                 message = describe_config_sync(config_direction, config.dry_run or args.dry_run)

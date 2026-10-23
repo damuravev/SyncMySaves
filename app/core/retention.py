@@ -1,9 +1,19 @@
 from __future__ import annotations
 
+import stat
+from pathlib import Path
+
 from .errors import ConfigError
 
 
 DEFAULT_RETENTION_DAYS = 30
+
+
+def is_link(path: Path) -> bool:
+    """Include Windows junctions/reparse points on Python 3.10 and later."""
+    info = path.lstat()
+    return (stat.S_ISLNK(info.st_mode)
+            or bool(getattr(info, "st_file_attributes", 0) & 0x400))
 
 
 def backup_retention_days(settings: dict, device: dict | None = None) -> int:

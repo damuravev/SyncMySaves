@@ -94,7 +94,8 @@ class LayoutTests(unittest.TestCase):
                         "suggestion": {"path_templates": {platform: ["/suggested/saves"]}},
                     },
                 }
-                previous = root / "config.yaml"
+                (root / "config").mkdir()
+                previous = root / "config/config.yaml"
                 previous.write_text("# Keep the existing common config exactly\n" +
                                     yaml.safe_dump(legacy), encoding="utf-8")
                 original = previous.read_bytes()
@@ -134,7 +135,8 @@ class LayoutTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             shutil.copytree(ROOT / "app/templates", root / "app/templates")
-            legacy = root / "config.yaml"
+            (root / "config").mkdir()
+            legacy = root / "config/config.yaml"
             legacy.write_text("runtime: {platform: windows}\nstorage: {mode: local}\n"
                               "paths: {windows_sync_root: existing-root}\ngames: {}\n", encoding="utf-8")
             original = legacy.read_bytes()
@@ -147,7 +149,8 @@ class LayoutTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             shutil.copytree(ROOT / "app/templates", root / "app/templates")
-            common = root / "config.yaml"
+            (root / "config").mkdir()
+            common = root / "config/config.yaml"
             common.write_text("sftp: {host: server.example, port: 2222, username: player}\ngames: {}\n",
                               encoding="utf-8")
             original = common.read_bytes()
@@ -163,7 +166,8 @@ class LayoutTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             shutil.copytree(ROOT / "app/templates", root / "app/templates")
-            common = root / "config.yaml"
+            (root / "config").mkdir()
+            common = root / "config/config.yaml"
             common.write_text("games: {game: {path_templates: {linux: [/suggested/saves]}}}\n",
                               encoding="utf-8")
             original = common.read_bytes()
@@ -195,8 +199,7 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(device.read_bytes(), profile)
 
     def test_setup_exposes_only_selected_os_launchers_and_removes_foreign_installer(self):
-        all_launchers = (*setup_layout.WINDOWS_LAUNCHERS, *setup_layout.POSIX_LAUNCHERS,
-                         *setup_layout.LEGACY_LAUNCHERS)
+        all_launchers = (*setup_layout.WINDOWS_LAUNCHERS, *setup_layout.POSIX_LAUNCHERS)
         for platform in setup_layout.PLATFORMS:
             with self.subTest(platform=platform), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp).resolve()
@@ -217,15 +220,13 @@ class LayoutTests(unittest.TestCase):
             root = Path(tmp).resolve()
             shutil.copytree(ROOT / "app/launchers", root / "app/launchers")
             (root / "app/launchers/posix/manage_games.sh").unlink()
-            for name in ("install.bat", "run.bat", "run.sh", *setup_layout.LEGACY_LAUNCHERS):
+            for name in ("install.bat", "run.bat", "run.sh"):
                 (root / name).write_text(name, encoding="utf-8")
             with self.assertRaises(FileNotFoundError):
                 setup_layout.install_launchers(root, "linux")
             self.assertEqual((root / "run.sh").read_text(), "run.sh")
             self.assertTrue((root / "run.bat").exists())
             self.assertTrue((root / "install.bat").exists())
-            for name in setup_layout.LEGACY_LAUNCHERS:
-                self.assertEqual((root / name).read_text(), name)
 
     def test_windows_launchers_are_ascii_crlf_even_when_sources_have_lf(self):
         with tempfile.TemporaryDirectory(prefix="save sync игры ") as tmp:
@@ -361,39 +362,26 @@ class LayoutTests(unittest.TestCase):
                         self.assertEqual(settings["runtime"]["platform"], selected)
                         self.assertEqual(common.read_bytes(), before[0])
 
-    def test_migration_preserves_configs_state_and_old_backup(self):
+    def test_layout_preserves_old_files_without_moving_or_archiving_them(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            for name in ("config.yaml", "device.yaml", "config.yaml.savesync.bak"):
-                (root / name).write_text(f"# comment in {name}\n", encoding="utf-8")
-            for name in ("state", "backups", "logs"):
-                (root / name).mkdir()
-                (root / name / "keep.txt").write_text(name)
-            config = prepare_layout(root)
-            self.assertEqual(config.read_text(), "# comment in config.yaml\n")
-            self.assertFalse((root / "config.yaml").exists())
-            for name in ("state", "backups", "logs"):
-                self.assertEqual((root / "data" / name / "keep.txt").read_text(), name)
-            self.assertEqual(len(list((root / "config/history").iterdir())), 1)
-            self.assertTrue((root / "config/config.yaml.savesync.bak").exists())
-            prepare_layout(root)
-            self.assertEqual(len(list((root / "config/history").iterdir())), 1)
+            old = root / "config.yaml"
+            old.write_text("old")
+            (root / "config").mkdir()
+            current = root / "config/config.yaml"
+            current.write_text("new")
+            backup = root / "config.yaml.savesync.bak"
+            backup.write_text("original")
+            self.assertEqual(prepare_layout(root), current)
+            self.assertEqual(old.read_text(), "old")
+            self.assertEqual(current.read_text(), "new")
+            self.assertEqual(backup.read_text(), "original")
+            self.assertFalse((root / "config/history").exists())
             with patch("core.layout.ROOT", root):
                 for name in ("state", "logs", "backups", ".syncmysaves.lock"):
-                    self.assertEqual(managed_data_path(config.parent, "./" + name), root / "data" / name)
-                    self.assertEqual(managed_data_path(config.parent, str(root / name)), root / "data" / name)
-                self.assertEqual(managed_data_path(config.parent, "custom"), root / "custom")
-
-    def test_migration_does_not_overwrite_two_copies(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve()
-            (root / "config").mkdir()
-            (root / "config.yaml").write_text("old")
-            (root / "config/config.yaml").write_text("new")
-            with self.assertRaises(RuntimeError):
-                prepare_layout(root)
-            self.assertEqual((root / "config.yaml").read_text(), "old")
-            self.assertEqual((root / "config/config.yaml").read_text(), "new")
+                    self.assertEqual(managed_data_path(current.parent, "./" + name), root / "data" / name)
+                    self.assertEqual(managed_data_path(current.parent, str(root / name)), root / "data" / name)
+                self.assertEqual(managed_data_path(current.parent, "custom"), root / "custom")
 
     def test_existing_custom_config_keeps_relative_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -413,11 +401,12 @@ class LayoutTests(unittest.TestCase):
                 result = self.launch(root / name, *arguments)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("--config", result.stdout)
-            # Exercise default paths and legacy migration through the actual launcher.
+            # Exercise the current layout through the actual launcher.
             (root / "saves").mkdir()
             (root / "shared").mkdir()
             (root / "saves/save.sav").write_bytes(b"test save")
-            (root / "config.yaml").write_text(
+            (root / "config").mkdir(exist_ok=True)
+            (root / "config/config.yaml").write_text(
                 "# keep this comment\nruntime: {platform: windows}\n"
                 "storage: {mode: local}\npaths: {local_sync_root: shared}\n"
                 "games: {game: {windows: saves}}\n", encoding="utf-8")

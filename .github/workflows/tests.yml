@@ -26,5 +26,4 @@ jobs:
         run: |
           python app/sync_my_saves.py --help
           python app/manage_games.py --help
-          python app/migrate_server_config.py --help
       - run: python -m unittest discover -s app/tests -v
