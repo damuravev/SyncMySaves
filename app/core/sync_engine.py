@@ -14,6 +14,7 @@ from .models import ActionType, SyncAction
 from .normalized_transport import NormalizedTransport, normalize_path
 from .progress import scan_summary
 from .transport import Transport
+from .temporary_files import cleanup_temporary_files, temporary_target
 from .verifier import sha256_file
 
 
@@ -103,7 +104,7 @@ class SyncEngine:
                   comparison_cache: ComparisonCache | None = None) -> SyncStats:
         selector = selector or FileSelector()
         # Interrupted uploads from existing installations remain service files.
-        eligible = lambda p: not p.endswith((self.temp_suffix, ".savesync.tmp")) and selector.allows(p)
+        eligible = lambda p: temporary_target(p, self.temp_suffix) is None and selector.allows(p)
         left = NormalizedTransport(left, self.temp_suffix, left_name, comparison_cache, eligible)
         right = NormalizedTransport(right, self.temp_suffix, right_name, comparison_cache, eligible)
         previous_paths = {normalize_path(path) for path in previous_paths} if previous_paths else set()
@@ -332,8 +333,17 @@ class SyncEngine:
                                     "direction": f"{source_name} → {destination_name}",
                                     "message": "Файл обработан"})
 
-        if delete_missing_files and not self.dry_run and stats.failed == 0:
+        if delete_missing_files and stats.failed == 0:
             active_paths = (set(left_files) | set(right_files)) - deleted_paths
+            try:
+                cleanup_temporary_files(game_id, game_name, (left, right), active_paths,
+                                        selector, self.temp_suffix, self.backup_manager,
+                                        self.logger, self.dry_run)
+            except Exception:
+                stats.failed += 1
+                self.logger.exception("[%s] Не удалось сохранить и очистить временные файлы; очистка папок отменена", game_name)
+
+        if delete_missing_files and not self.dry_run and stats.failed == 0:
             for transport, side in ((left, left_name), (right, right_name)):
                 try:
                     for path in transport.prune_empty_directories(active_paths):

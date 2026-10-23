@@ -73,7 +73,7 @@ class BackupManager:
             return False
         sides = {name + suffix for name in ("windows", "linux", "steamos", "local", "storage")
                  for suffix in ("", "_left", "_right")}
-        sides.add("unicode_duplicates")
+        sides.update(("unicode_duplicates", "temporary_files"))
         for game in games:
             if is_link(game) or not game.is_dir():
                 return False
@@ -82,7 +82,7 @@ class BackupManager:
                                     for side in locations):
                 return False
             for side in locations:
-                if side.name == "unicode_duplicates":
+                if side.name in ("unicode_duplicates", "temporary_files"):
                     manifest = side / "manifest.json"
                     if is_link(manifest) or not manifest.is_file():
                         return False
@@ -117,11 +117,18 @@ class BackupManager:
 
     def backup_duplicates(self, game_id: str, snapshots: list[DuplicateSnapshot]) -> Path:
         """Store exact Unicode paths in a manifest, with collision-free numbered blobs."""
+        return self._backup_exact_files(game_id, snapshots, "unicode_duplicates", "Unicode-дублей")
+
+    def backup_temporary_files(self, game_id: str, snapshots: list[DuplicateSnapshot]) -> Path:
+        return self._backup_exact_files(game_id, snapshots, "temporary_files", "временных файлов")
+
+    def _backup_exact_files(self, game_id: str, snapshots: list[DuplicateSnapshot],
+                            category: str, description: str) -> Path:
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         self.root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".pending-", dir=self.root) as temporary:
             staging = Path(temporary) / stamp
-            folder = staging / game_id / "unicode_duplicates"
+            folder = staging / game_id / category
             folder.mkdir(parents=True)
             manifest = {"version": 1, "sides": []}
             for index, snapshot in enumerate(snapshots, 1):
@@ -136,7 +143,7 @@ class BackupManager:
                             dst.write(chunk)
                             digest.update(chunk)
                     if target.stat().st_size != info.size or digest.hexdigest() != snapshot.hashes[path]:
-                        raise IOError(f"Файл изменился при резервировании Unicode-дублей: {path}")
+                        raise IOError(f"Файл изменился при резервировании {description}: {path}")
                     os.utime(target, (info.mtime, info.mtime))
                     record["files"].append({"path": path, "stored": stored, "size": info.size,
                                             "mtime": info.mtime, "sha256": digest.hexdigest()})
@@ -144,4 +151,4 @@ class BackupManager:
             (folder / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
             target = self.root / stamp
             staging.rename(target)
-        return target / game_id / "unicode_duplicates"
+        return target / game_id / category

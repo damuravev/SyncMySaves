@@ -148,7 +148,7 @@ class RetentionTests(unittest.TestCase):
         self.assertFalse(expired.exists())
         self.assertFalse(snapshot.exists())
 
-    def test_cleanup_recognizes_both_actual_backup_formats(self):
+    def test_cleanup_recognizes_all_actual_backup_formats(self):
         from core.backup import DuplicateSnapshot
         root = self.root / "backups"
         manager = BackupManager(root)
@@ -156,13 +156,17 @@ class RetentionTests(unittest.TestCase):
         files = {"config.yaml": transport.file_info("config.yaml")}
         regular = manager.backup_game("game", {"windows": (transport, files)}).parent
         unicode_copy = manager.backup_duplicates("game", [DuplicateSnapshot("Windows", transport, {}, {}, {"é", "e\u0301"})]).parents[1]
+        temporary_copy = manager.backup_temporary_files("game", [DuplicateSnapshot("SteamOS", transport, {}, {}, set())]).parents[1]
         old_regular = root / "20200101_000000_000001"
         old_unicode = root / "20200101_000000_000002"
+        old_temporary = root / "20200101_000000_000003"
         regular.rename(old_regular)
         unicode_copy.rename(old_unicode)
+        temporary_copy.rename(old_temporary)
         manager.cleanup()
         self.assertFalse(old_regular.exists())
         self.assertFalse(old_unicode.exists())
+        self.assertFalse(old_temporary.exists())
 
     def test_first_install_downloads_even_an_epoch_dated_server_catalogue(self):
         shared = self.root / "shared"
