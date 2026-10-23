@@ -9,6 +9,9 @@ from .progress import ScanCallback, ScanProgress
 
 
 class Transport(ABC):
+    # Populated by a complete scan, including directories with no files.
+    last_scan_directories: set[str] | frozenset[str] = frozenset()
+
     @abstractmethod
     def scan(self, subdir: str = "") -> dict[str, FileInfo]: ...
 
@@ -40,6 +43,17 @@ class Transport(ABC):
 
     @abstractmethod
     def remove(self, relative_path: str) -> None: ...
+
+    @staticmethod
+    def _check_directory_path(relative_path: str) -> None:
+        if ("\\" in relative_path or
+                any(part in ("", ".", "..") for part in relative_path.split("/"))):
+            raise ValueError("Для очистки нужна вложенная папка внутри корня игры")
+
+    def remove_empty_directory(self, relative_path: str) -> bool:
+        """Remove only an empty subdirectory; transports without directories do nothing."""
+        self._check_directory_path(relative_path)
+        return False
 
     @abstractmethod
     def set_mtime(self, relative_path: str, mtime: float) -> None: ...

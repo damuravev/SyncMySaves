@@ -282,6 +282,27 @@ class SftpTransport(Transport):
     def set_mtime(self, relative_path: str, mtime: float) -> None:
         self.sftp.utime(self._path(relative_path), (mtime, mtime))
 
+    def remove_empty_directory(self, relative_path: str) -> bool:
+        self._check_directory_path(relative_path)
+        path = self._path(relative_path)
+        try:
+            self.sftp.rmdir(path)
+        except FileNotFoundError:
+            self._directories.discard(path)
+            return False
+        except OSError:
+            # SFTP v3 often reports a nonempty directory as a generic Failure.
+            # Recheck without deleting contents; rmdir remains the atomic guard.
+            try:
+                if self._list_directory(self.sftp, path):
+                    return False
+            except FileNotFoundError:
+                self._directories.discard(path)
+                return False
+            raise
+        self._directories.discard(path)
+        return True
+
     def close(self) -> None:
         try:
             self.sftp.close()

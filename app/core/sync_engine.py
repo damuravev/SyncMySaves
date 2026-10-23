@@ -295,6 +295,16 @@ class SyncEngine:
                                     "direction": f"{source_name} → {destination_name}",
                                     "message": "Файл обработан"})
 
+        if delete_missing_files and not self.dry_run and stats.failed == 0:
+            active_paths = (set(left_files) | set(right_files)) - deleted_paths
+            for transport, side in ((left, left_name), (right, right_name)):
+                try:
+                    for path in transport.prune_empty_directories(active_paths):
+                        self.logger.info("[%s] Удалена пустая папка в %s: %s", game_name, side, path)
+                except Exception:
+                    stats.failed += 1
+                    self.logger.exception("[%s] Не удалось завершить очистку пустых папок в %s", game_name, side)
+
         if not self.dry_run and stats.failed == 0 and (stats.copied or stats.deleted):
             try:
                 stats.final_paths = {p for p in set(self._scan(left, game_name, left_name, 1, "final")) |

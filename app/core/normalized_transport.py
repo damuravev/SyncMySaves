@@ -4,7 +4,7 @@ import posixpath
 import time
 import unicodedata
 from contextlib import ExitStack, contextmanager
-from typing import Callable
+from typing import Callable, Iterator
 
 from .comparison_cache import ComparisonCache
 from .errors import TransportError
@@ -153,6 +153,21 @@ class NormalizedTransport(Transport):
     def remove(self, relative_path: str) -> None:
         for path in self._paths(relative_path):
             self.transport.remove(path)
+
+    def prune_empty_directories(self, active_paths: set[str]) -> Iterator[str]:
+        protected = set()
+        for path in active_paths:
+            parent = posixpath.dirname(normalize_path(path))
+            while parent:
+                protected.add(parent)
+                parent = posixpath.dirname(parent)
+        # Use raw names for every Unicode alias, including old empty folders
+        # that cannot be inferred from the file list or comparison cache.
+        candidates = (path for path in self.transport.last_scan_directories
+                      if path and normalize_path(path) not in protected)
+        for path in sorted(candidates, key=lambda p: (-p.count("/"), p)):
+            if self.transport.remove_empty_directory(path):
+                yield path
 
     def set_mtime(self, relative_path: str, mtime: float) -> None:
         for path in self._paths(relative_path):

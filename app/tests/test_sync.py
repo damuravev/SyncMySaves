@@ -61,6 +61,9 @@ class FilesystemSftpClient:
     def remove(self, remote_path: str):
         self._path(remote_path).unlink()
 
+    def rmdir(self, remote_path: str):
+        self._path(remote_path).rmdir()
+
     def posix_rename(self, source: str, target: str):
         os.replace(self._path(source), self._path(target))
 
@@ -379,6 +382,8 @@ class ContentAndSnapshotTests(unittest.TestCase):
         self.write(self.right_dir, "deleted/save.WebP", b"old image")
         stats = self.sync(previous_paths={"deleted/save.lsv", "deleted/save.WebP"}, delete_missing_files=True)
         self.assertEqual((stats.copied, stats.deleted, stats.failed), (0, 2, 0))
+        self.assertFalse((self.right_dir / "deleted").exists())
+        self.assertTrue(self.right_dir.is_dir())
         self.assertEqual(len(list(self.backups.iterdir())), 1)
         snapshot = next(self.backups.iterdir()) / "bg3"
         self.assertEqual(self.contents(snapshot / "storage"),

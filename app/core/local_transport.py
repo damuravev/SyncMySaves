@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import os
 import stat
 from pathlib import Path
@@ -13,6 +14,7 @@ class LocalTransport(Transport):
     def __init__(self, root: str | Path, *, require_existing_root: bool = False):
         self.root = Path(root).expanduser()
         self.require_existing_root = require_existing_root
+        self.last_scan_directories: set[str] = set()
 
     def _check_root(self) -> None:
         if self.require_existing_root and not self.root.is_dir():
@@ -25,6 +27,7 @@ class LocalTransport(Transport):
         return self.scan(subdir, progress_callback=callback)
 
     def scan(self, subdir: str = "", progress_callback: ScanCallback | None = None) -> dict[str, FileInfo]:
+        self.last_scan_directories = set()
         self._check_root()
         base = self._path(subdir)
         progress = ScanProgress(progress_callback)
@@ -34,6 +37,7 @@ class LocalTransport(Transport):
             return {}
         result: dict[str, FileInfo] = {}
         pending = [(base, "")]
+        directories = set()
         while pending:
             directory, prefix = pending.pop()
             progress.directory_started(prefix)
@@ -49,7 +53,9 @@ class LocalTransport(Transport):
                         result[rel] = FileInfo(rel, info.st_size, info.st_mtime)
                         progress.file_found()
             progress.directory_done()
+            directories.add(prefix)
             pending.extend(reversed(children))
+        self.last_scan_directories = directories
         progress.finish()
         return result
 
@@ -88,6 +94,19 @@ class LocalTransport(Transport):
 
     def set_mtime(self, relative_path: str, mtime: float) -> None:
         os.utime(self._path(relative_path), (mtime, mtime))
+
+    def remove_empty_directory(self, relative_path: str) -> bool:
+        self._check_directory_path(relative_path)
+        self._check_root()
+        try:
+            self._path(relative_path).rmdir()
+        except FileNotFoundError:
+            return False
+        except OSError as exc:
+            if exc.errno in (errno.ENOTEMPTY, errno.EEXIST, errno.ENOTDIR):
+                return False
+            raise
+        return True
 
     def close(self) -> None:
         return None
