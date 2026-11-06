@@ -10,7 +10,7 @@ from .errors import ConfigError
 from .config import save_common_settings
 from .credentials import PlaintextSecret, migrate_credentials
 from .retention import backup_retention_days
-from .sftp_client import connect_sftp
+from .sftp_client import HostKeyConfirmationError, connect_sftp
 from .yaml_edit import read_yaml, save_config
 
 
@@ -27,9 +27,16 @@ def answer(label: str, default: str = "") -> str:
 
 
 def confirm_server(host: str, fingerprint: str) -> bool:
-    print(f"Первое подключение к {host}. Отпечаток сервера: {fingerprint}")
+    print(f"Ключ SSH-сервера {host} ещё не сохранён на этом устройстве.")
+    print(f"Отпечаток сервера: {fingerprint}")
     print("Сравните отпечаток с данными на сервере или уточните его у владельца сервера.")
-    return input("Отпечаток совпадает? Сохранить сервер? [да/нет]: ").strip().lower() in {"да", "yes", "y"}
+    try:
+        return input("Отпечаток совпадает? Сохранить сервер? [да/нет]: ").strip().lower() in {"да", "yes", "y"}
+    except (EOFError, OSError) as exc:
+        raise HostKeyConfirmationError(
+            "Не удалось получить подтверждение ключа сервера. "
+            "Откройте run.bat / run.sh или manage_games.bat / manage_games.sh "
+            "и ответьте на вопрос об отпечатке сервера.") from exc
 
 
 def ensure_connection_setup(config_path: Path, device_argument: str | None = None, *, allow_prompt=True):

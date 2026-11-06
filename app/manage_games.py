@@ -20,6 +20,7 @@ from core.config import load_config, pin_legacy_device_settings, resolve_from_co
 from core.retention import backup_retention_days
 from core.cli import ArgumentParser
 from core.config_sync import exchange_catalogue
+from core.connection_setup import confirm_server
 from core.errors import SyncMySavesError
 from core.lock import SingleInstanceLock
 from core.sftp_client import connect_sftp
@@ -176,7 +177,7 @@ def catalogue_session(config_path: Path, device_argument: str | None):
         try:
             config = pin_legacy_device_settings(config)
             if config.storage_mode == "sftp":
-                ssh, sftp = connect_sftp(config.section("sftp"), logger)
+                ssh, sftp = connect_sftp(config.section("sftp"), logger, confirm_host_key=confirm_server)
             print("Получение общего каталога игр…")
             config, _ = exchange_catalogue(config, sftp, logger)
             known_games = set(config.common_raw.get("games", {}))

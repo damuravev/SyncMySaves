@@ -15,6 +15,18 @@ from .errors import TransportError
 WINDOWS_SEND_BUFFER_BYTES = 1024 * 1024
 
 
+class HostKeyConfirmationError(paramiko.SSHException):
+    """Trust was not granted; reconnecting must not repeat the question."""
+
+
+class RejectUnknownHostKeyPolicy(paramiko.RejectPolicy):
+    def missing_host_key(self, client, hostname, key):
+        raise HostKeyConfirmationError(
+            f"Ключ SSH-сервера {hostname} ещё не сохранён. "
+            "Откройте run.bat / run.sh или manage_games.bat / manage_games.sh "
+            "и подтвердите отпечаток сервера в обычном запуске.")
+
+
 class ConfirmHostKeyPolicy(paramiko.MissingHostKeyPolicy):
     def __init__(self, confirm, known_hosts: Path):
         self.confirm = confirm
@@ -23,10 +35,14 @@ class ConfirmHostKeyPolicy(paramiko.MissingHostKeyPolicy):
     def missing_host_key(self, client, hostname, key):
         fingerprint = "SHA256:" + base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode("ascii").rstrip("=")
         if not self.confirm(hostname, fingerprint):
-            raise paramiko.SSHException("Ключ сервера не подтверждён пользователем.")
-        self.known_hosts.parent.mkdir(parents=True, exist_ok=True)
-        client.get_host_keys().add(hostname, key.get_name(), key)
-        client.save_host_keys(str(self.known_hosts))
+            raise HostKeyConfirmationError("Ключ сервера не подтверждён пользователем. Подключение отменено.")
+        try:
+            self.known_hosts.parent.mkdir(parents=True, exist_ok=True)
+            client.get_host_keys().add(hostname, key.get_name(), key)
+            client.save_host_keys(str(self.known_hosts))
+        except OSError as exc:
+            raise HostKeyConfirmationError(
+                f"Не удалось сохранить ключ сервера в {self.known_hosts}: {exc}") from exc
 
 
 def connect_sftp(settings: dict, logger, *, confirm_host_key=None) -> tuple[paramiko.SSHClient, paramiko.SFTPClient]:
@@ -38,19 +54,19 @@ def connect_sftp(settings: dict, logger, *, confirm_host_key=None) -> tuple[para
     last_error: Exception | None = None
     for attempt in range(1, retries + 1):
         client = paramiko.SSHClient()
-        known_hosts = auth.get("known_hosts_file")
-        if known_hosts and Path(str(known_hosts)).expanduser().is_file():
-            client.load_host_keys(str(Path(str(known_hosts)).expanduser()))
+        known_hosts = Path(str(auth.get("known_hosts_file") or "~/.ssh/known_hosts")).expanduser()
+        if known_hosts.is_file():
+            client.load_host_keys(str(known_hosts))
         else:
             client.load_system_host_keys()
 
         if confirm_host_key is not None:
             client.set_missing_host_key_policy(ConfirmHostKeyPolicy(
-                confirm_host_key, Path(str(known_hosts or "~/.ssh/known_hosts")).expanduser()))
+                confirm_host_key, known_hosts))
         elif bool(auth.get("allow_unknown_host", False)):
             client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         else:
-            client.set_missing_host_key_policy(paramiko.RejectPolicy())
+            client.set_missing_host_key_policy(RejectUnknownHostKeyPolicy())
 
         kwargs = {
             "hostname": str(settings.get("host", "")),
@@ -105,6 +121,12 @@ def connect_sftp(settings: dict, logger, *, confirm_host_key=None) -> tuple[para
                     sock.close()
             if not isinstance(exc, Exception):
                 raise
+            if isinstance(exc, HostKeyConfirmationError):
+                raise TransportError(str(exc)) from exc
+            if isinstance(exc, paramiko.BadHostKeyException):
+                raise TransportError(
+                    f"Ключ SSH-сервера {kwargs['hostname']} не совпадает с сохранённым. "
+                    f"Подключение остановлено; сохранённый ключ не изменён. {exc}") from exc
             last_error = exc
             logger.warning("SFTP недоступен, попытка %s/%s: %s", attempt, retries, exc)
             if attempt < retries:

@@ -10,6 +10,7 @@ from core.cli import ArgumentParser
 from core.config import PLATFORMS, load_config, pin_legacy_device_settings, resolve_from_config
 from core.config_history import cleanup_config_history
 from core.config_sync import exchange_catalogue
+from core.connection_setup import confirm_server
 from core.console import wait_on_exit
 from core.errors import SyncMySavesError, TransportError
 from core.file_filter import FileSelector
@@ -139,7 +140,10 @@ def main() -> int:
             if config.storage_mode == "local" and not Path(config.local_sync_root).is_dir():
                 raise TransportError(f"Общая папка недоступна: {config.local_sync_root}. Проверьте подключение диска и путь в device.yaml.")
             if config.storage_mode == "sftp":
-                sftp_ssh, sftp_client = connect_sftp(config.section("sftp"), logger)
+                sftp_ssh, sftp_client = connect_sftp(
+                    config.section("sftp"), logger,
+                    confirm_host_key=confirm_server if not (args.ui_mode or config.dry_run or args.dry_run) else None,
+                )
             config, config_direction = exchange_catalogue(
                 config, sftp_client, logger, config.dry_run or args.dry_run,
                 progress=progress, required=args.config_sync_only,

@@ -30,7 +30,8 @@ def connection_mocks(platform="win32"):
 
 class SftpClientTests(unittest.TestCase):
     def test_windows_socket_is_tuned_before_ssh_and_preserves_auth_and_host_verification(self):
-        with connection_mocks() as (sock, client, sftp, create, _, opening):
+        with patch("core.sftp_client.Path.is_file", return_value=False), \
+                connection_mocks() as (sock, client, sftp, create, _, opening):
             def connected(**kwargs):
                 sock.setsockopt.assert_called_once_with(socket.SOL_SOCKET, socket.SO_SNDBUF,
                                                        WINDOWS_SEND_BUFFER_BYTES)
