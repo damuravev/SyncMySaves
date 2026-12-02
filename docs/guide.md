@@ -4,7 +4,7 @@ SyncMySaves переносит сохранения между Windows и Linux/
 
 ## Установить
 
-1. Установите [Python 3.14](https://www.python.org/downloads/windows/) — рекомендуемый вариант. Также поддерживаются обычные стабильные версии 3.10–3.13. На Windows при установке включите **Add Python to PATH**. На Linux нужен также модуль `venv`.
+1. Установите [Python 3.14](https://www.python.org/downloads/) — рекомендуемый вариант. Также поддерживаются обычные стабильные версии 3.10–3.13. На Windows при установке включите **Add Python to PATH**. На Linux нужен также модуль `venv`.
 2. [Откройте последний стабильный релиз](https://github.com/damuravev/SyncMySaves/releases/latest) и скачайте `Source code (zip)` и распакуйте его в постоянную папку. Не запускайте файлы из самого архива.
 3. Откройте двойным щелчком `install.bat` на Windows или `install.sh` на Linux/SteamOS. На SteamOS сначала перейдите в Desktop Mode.
 
